@@ -1,9 +1,9 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 01:18 KST (기준 커밋: `0dcadc1`, v0.17.0)
+최종 갱신: 2026-12-22 02:00 KST (기준 커밋: `0dcadc1`, v0.17.0)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
-> 관찰 환경 참고: 로컬 Mac 화면이 잠겨 있어(`CGSSessionScreenIsLocked=Yes`) 실제 앱 렌더링·스크린샷·AX 조작은 이번 관찰 단계에서 실행하지 못했습니다. 아래 모든 항목의 근거는 **"코드 근거·미확인(화면 잠김)"**으로 구분해 기록합니다.
+> 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle1.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
 
 ---
 
@@ -17,7 +17,7 @@
 ### [높음] Cycle 1 대상 — 주제: 「오늘」 일일 상태 요약·마감/막힘 가시화 및 일간/주간 연결 (`improve/ux-cycle-1-daily-status`)
 
 #### UX-01 · 오늘 화면 일일 상태 요약 및 이번 주 누적 요약(Core)
-- **상태**: 진행 중 (Ticket 1-1)
+- **상태**: 완료 (Ticket 1-1 · Cycle 1 PR)
 - **화면**: 오늘 (`DayScreen`)
 - **파일:줄**: `Sources/WorkLogCore/Presentation/DayViewModel.swift:4-39`
 - **문제**: `DayViewModel`이 `box`와 AI 전용 `aiSummary`만 노출하고, 그날 기준 완료/진행 중/예정/마감 지남/보류/기록 없는 진행 업무 수와 이번 주 누적 현황(주간 완료·기록 수, 주간보고 상태)을 결정적으로 제공하지 않음. 특히 `includeHeldAndCancelled == false` 기본값에서는 보류(막힘) 업무 개수를 알 수 없음.
@@ -26,7 +26,7 @@
 - **제안**: `DayViewModel`에 결정적 `DayStatusSummary`·`DayWeekSummary` 계산 추가(AI·네트워크·Secret·`Date()` 미사용, `box` 계약 유지) + 단위 테스트.
 
 #### UX-02 · 오늘 화면 상단 일일 상태 요약 스트립 및 주간/일간 보고 연결(App)
-- **상태**: 대기 (Ticket 1-2, 1-1 완료 후)
+- **상태**: 완료 (Ticket 1-2 · Cycle 1 PR)
 - **화면**: 오늘 (`DayScreen`)
 - **파일:줄**: `Sources/WorkLogApp/DayScreen.swift:32-70`, `141-188`
 - **문제**: 상단에 하루 요약 바가 없어 완료·진행·마감 지남·보류 현황을 한눈에 볼 수 없고, 이번 주 누적 현황 및 주간보고/일간 성과자료 바로가기가 우측 `보고서` 메뉴 안에만 숨어 있음. `하루 AI 정리` 펼침 안에서도 일간 성과자료 편집 화면으로 바로 이동할 수 없음.
@@ -35,7 +35,7 @@
 - **제안**: 필터 바 위에 간결한 일일 상태 요약 스트립(완료/진행 중/마감 지남/보류 클릭 시 업무 탭+필터 즉시 적용, 보류 클릭 시 `includeHeldAndCancelled` 켜기) + 이번 주 누적·바로가기 표시(960pt 대응 `ViewThatFits`) + `하루 AI 정리` 내 "성과자료에서 열기" 버튼 추가.
 
 #### UX-03 · 오늘 화면 업무 상태 탭 필터·마감 지남/기록 유무 표시·VoiceOver 접근성(App)
-- **상태**: 대기 (Ticket 1-3, 1-2 완료 후)
+- **상태**: 완료 (Ticket 1-3 · Cycle 1 PR)
 - **화면**: 오늘 (`DayScreen`)
 - **파일:줄**: `Sources/WorkLogApp/DayScreen.swift:225-248`, `292-360`
 - **문제**: (1) 미완료 업무의 `dueOn < box.date` 마감 지남 강조(`마감 지남 · 날짜` + 경고 아이콘/톤)가 누락됨(`TaskListScreen`/`ProjectsScreen`과 불일치). (2) `DayTaskRow.hasActivityOnDay`가 표시되지 않아 오늘 기록한 업무와 아직 기록 없는 진행 중 업무 구분 불가. (3) 보류 업무가 토글에 가려져 빈 상태일 때 복구 안내 없음. (4) 업무 행·타임라인 행에 통합 VoiceOver `accessibilityLabel` 누락.
@@ -44,7 +44,7 @@
 - **제안**: 업무 상태 탭 상단 상태 필터 스트립 + 마감 지남 경고 표기(대비 높이기 대응) + 기록 있음/없음 보조 표기 + 숨겨진 보류 업무 복구 버튼 + 업무/타임라인 행 VoiceOver 라벨 보강.
 
 #### UX-04 · 일간 성과자료 기간 버튼 활성 상태 및 `ReportRangeLabel` 한국어 포함 범위 통일(App)
-- **상태**: 진행 중 (Ticket 1-4)
+- **상태**: 완료 (Ticket 1-4 · Cycle 1 PR)
 - **화면**: 성과자료(일간 포함) · 주간 계획 · 성과 보충 질문 (`ReportsScreen`, `PlanScreen`, `QuizCard`)
 - **파일:줄**: `Sources/WorkLogApp/ReportsScreen.swift:612-650`, `825-832`
 - **문제**: (1) `ReportRangeLabel`이 `"2026-10-10부터 2026-10-11 전까지"`처럼 반열린 배타 종료일을 노출해 하루/주간 범위를 하루 길게 오해하기 쉬움. (2) 일간 성과자료의 `어제` 버튼과 주기별 `이번 기간` 버튼이 이미 해당 기간일 때도 비활성화되지 않아 현재 위치를 알기 어려움.

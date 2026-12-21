@@ -29,14 +29,16 @@ public struct DayStatusSummary: Equatable, Sendable {
 /// 날짜 화면의 주간 누적 요약. 결정적 집계만 담고 AI·Secret을 쓰지 않는다.
 public struct DayWeekSummary: Equatable, Sendable {
     public var weekStart: WorkDate
+    public var isCurrentWeek: Bool
     public var completedTaskCount: Int
     public var activityCount: Int
     public var memoCount: Int
     public var weeklyReportState: ReportVersionState?
 
-    public init(weekStart: WorkDate, completedTaskCount: Int, activityCount: Int,
+    public init(weekStart: WorkDate, isCurrentWeek: Bool = true, completedTaskCount: Int, activityCount: Int,
                 memoCount: Int, weeklyReportState: ReportVersionState?) {
         self.weekStart = weekStart
+        self.isCurrentWeek = isCurrentWeek
         self.completedTaskCount = completedTaskCount
         self.activityCount = activityCount
         self.memoCount = memoCount
@@ -82,7 +84,7 @@ public struct DayWeekSummary: Equatable, Sendable {
             if let dailyReport {
                 let versions = try environment.repo.reportVersions(reportId: dailyReport.id)
                 aiSummary = versions.filter { $0.generator != "deterministic" }.max { $0.version < $1.version }
-                dailyReportState = versions.max { $0.version < $1.version }?.state
+                dailyReportState = Self.activeReportState(in: versions)
             }
             summary = Self.makeStatusSummary(fullBox.tasks, selectedDate: selectedDate,
                                              dailyReportState: dailyReportState)
@@ -122,8 +124,15 @@ public struct DayWeekSummary: Equatable, Sendable {
             dailyReportState: dailyReportState)
     }
 
+    private static func activeReportState(in versions: [ReportVersion]) -> ReportVersionState? {
+        let active = versions.filter { $0.state != .superseded }.max { $0.version < $1.version }
+        return (active ?? versions.max { $0.version < $1.version })?.state
+    }
+
     private func makeWeekSummary() throws -> DayWeekSummary {
+        let today = environment.calendar.workDate(of: environment.options.clock.now())
         let weekStart = environment.periods.weekStart(containing: selectedDate)
+        let isCurrentWeek = weekStart == environment.periods.weekStart(containing: today)
         let weekRange = environment.periods.range(.weekly, containing: selectedDate)
         let taskIds = Set(try environment.repo.tasks().map(\.id))
         let effective = StateReplay.effectiveEvents(try environment.repo.allEvents(), knownAt: nil)
@@ -139,10 +148,11 @@ public struct DayWeekSummary: Equatable, Sendable {
         var weeklyReportState: ReportVersionState?
         if let report = try environment.repo.report(family: .submission, periodType: .weekly,
                                                     periodKey: weekStart.iso) {
-            weeklyReportState = try environment.repo.reportVersions(reportId: report.id)
-                .max { $0.version < $1.version }?.state
+            let versions = try environment.repo.reportVersions(reportId: report.id)
+            weeklyReportState = Self.activeReportState(in: versions)
         }
-        return DayWeekSummary(weekStart: weekStart, completedTaskCount: completedTaskIds.count,
+        return DayWeekSummary(weekStart: weekStart, isCurrentWeek: isCurrentWeek,
+                              completedTaskCount: completedTaskIds.count,
                               activityCount: activityCount, memoCount: memoCount,
                               weeklyReportState: weeklyReportState)
     }

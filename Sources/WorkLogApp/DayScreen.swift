@@ -341,7 +341,8 @@ import WorkLogCore
     }
 
     private func weeklySummaryText(_ week: DayWeekSummary) -> String {
-        let base = "이번 주 · 완료 \(week.completedTaskCount) · 기록 \(week.activityCount + week.memoCount)"
+        let prefix = week.isCurrentWeek ? "이번 주" : "해당 주"
+        let base = "\(prefix) · 완료 \(week.completedTaskCount) · 기록 \(week.activityCount + week.memoCount)"
         guard let state = week.weeklyReportState else { return base }
         return "\(base) · 주간보고 \(reportStateLabel(state))"
     }
@@ -549,8 +550,11 @@ import WorkLogCore
     }
 
     private func taskRowAccessibilityLabel(_ row: DayTaskRow, in box: DayBox) -> String {
-        var parts: [String] = [row.title, row.status.koreanLabel]
-        if !row.projectIds.isEmpty { parts.append(projectSummary(row.projectIds)) }
+        var parts: [String] = [row.title, "전체 상태 \(row.status.koreanLabel)"]
+        if !row.projectIds.isEmpty {
+            let names = row.projectIds.map { projectNames[$0] ?? "프로젝트" }.joined(separator: ", ")
+            parts.append("프로젝트 \(names)")
+        }
         if row.startedOnDay { parts.append("이날 시작") }
         if row.completedOnDay { parts.append("이날 완료") }
         if row.hasActivityOnDay {

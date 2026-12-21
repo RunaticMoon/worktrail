@@ -31,7 +31,7 @@ struct PlanScreen: View {
                 WorkDatePicker(title: "계획 주의 날짜", value: Binding(get: { model.weekStart }, set: { model.selectWeek($0) }), calendar: calendar)
                     .frame(maxWidth: 400)
             }
-            ReportRangeLabel(title: "계획 기간", range: model.range)
+            ReportRangeLabel(title: "계획 기간", range: model.range, calendar: calendar)
             Text("확정한 범위만 보고서의 예정에 포함됩니다. 업무 상태는 바뀌지 않습니다.")
                 .font(.callout).foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
             if let error = model.errorMessage {

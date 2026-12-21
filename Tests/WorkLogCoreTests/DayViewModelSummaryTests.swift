@@ -55,12 +55,12 @@ final class DayViewModelSummaryTests: XCTestCase {
         try tasks.changeTaskStatus(taskId: quiet.id, kind: .started, workDate: tuesday)
 
         // 계획 + 기한 지남 (어제 마감)
-        let overdue = try tasks.createTask(title: "기한 지난 계획", workDate: monday,
-                                           dueOn: tuesday)
+        _ = try tasks.createTask(title: "기한 지난 계획", workDate: monday,
+                                 dueOn: tuesday)
 
         // 계획 + 기한 아님 (오늘 마감)
-        let plannedDueToday = try tasks.createTask(title: "오늘 마감 계획", workDate: wednesday,
-                                                   dueOn: wednesday)
+        _ = try tasks.createTask(title: "오늘 마감 계획", workDate: wednesday,
+                                 dueOn: wednesday)
 
         // 보류 (기한 지났고 completed/cancelled가 아니므로 overdue로 집계된다)
         let held = try tasks.createTask(title: "보류 작업", workDate: monday, dueOn: tuesday)
@@ -153,10 +153,26 @@ final class DayViewModelSummaryTests: XCTestCase {
 
         let week = try XCTUnwrap(day.weekSummary)
         XCTAssertEqual(week.weekStart, monday)
+        XCTAssertTrue(week.isCurrentWeek)
         XCTAssertEqual(week.completedTaskCount, 2)
         XCTAssertEqual(week.activityCount, 2)
         XCTAssertEqual(week.memoCount, 2)
         XCTAssertEqual(week.weeklyReportState, .draft)
+
+        // 지난주로 이동하면 isCurrentWeek는 false.
+        day.selectedDate = lastWeek
+        day.load()
+        XCTAssertEqual(day.weekSummary?.isCurrentWeek, false)
+
+        // 확정본 + superseded 버전이 섞여 있으면 superseded가 아닌 활성 상태를 우선한다.
+        day.selectedDate = wednesday
+        let weeklyVersionId: String
+        switch weekly.outcome {
+        case .created(let v), .unchanged(let v): weeklyVersionId = v.id
+        }
+        _ = try env.reports.confirm(versionId: weeklyVersionId)
+        day.load()
+        XCTAssertEqual(day.weekSummary?.weeklyReportState, .confirmed)
 
         XCTAssertEqual(provider.runCount, 0)
     }
