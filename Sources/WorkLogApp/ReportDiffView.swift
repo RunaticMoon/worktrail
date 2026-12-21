@@ -6,19 +6,20 @@ struct ReportDiffView: View {
     let pendingDiff: [DiffLine]
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var addedCount: Int { pendingDiff.filter { $0.kind == .added }.count }
-    private var removedCount: Int { pendingDiff.filter { $0.kind == .removed }.count }
-
     var body: some View {
+        let added = pendingDiff.filter { $0.kind == .added }.count
+        let removed = pendingDiff.filter { $0.kind == .removed }.count
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    headerTitle
-                    if addedCount > 0 || removedCount > 0 { changeCount }
+                    headerTitle.fixedSize()
+                    if added > 0 || removed > 0 { changeCount(added: added, removed: removed).fixedSize() }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     headerTitle
-                    if addedCount > 0 || removedCount > 0 { changeCount }
+                    if added > 0 || removed > 0 {
+                        changeCount(added: added, removed: removed).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Text("+ 추가 · − 삭제 · = 유지").font(.callout).foregroundStyle(WorkLogTheme.muted)
@@ -59,13 +60,12 @@ struct ReportDiffView: View {
         Text("변경 비교").font(.headline).accessibilityAddTraits(.isHeader)
     }
 
-    private var changeCount: some View {
-        Text("추가 +\(addedCount)줄 · 삭제 −\(removedCount)줄")
+    private func changeCount(added: Int, removed: Int) -> some View {
+        Text("추가 +\(added)줄 · 삭제 −\(removed)줄")
             .font(.callout)
             .monospacedDigit()
             .foregroundStyle(WorkLogTheme.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("추가 \(addedCount)줄, 삭제 \(removedCount)줄")
+            .accessibilityLabel("추가 \(added)줄, 삭제 \(removed)줄")
     }
 
     private func label(_ kind: DiffLine.Kind) -> String {

@@ -153,10 +153,11 @@ private struct ReportWorkspace: View {
                             Divider()
                             generationControls
                             templateControls
-                            Text("단축키 · ⌘[·⌘] 기간 이동 · ⌘E 편집 · ⌘S 저장 · ⇧⌘C 복사 · ⇧⌘R 새 초안")
+                            Text("단축키 · ⌘[ / ⌘] 기간 이동 · ⌘E 편집 · ⌘S 저장 · ⇧⌘C 복사 · ⇧⌘R 새 초안")
                                 .font(.caption)
                                 .foregroundStyle(WorkLogTheme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityLabel("단축키: 기간 이동 Command 여는 대괄호 또는 닫는 대괄호, 편집 Command E, 저장 Command S, 복사 Shift Command C, 새 초안 Shift Command R")
                         }
                     }
                     .frame(maxWidth: 1120, alignment: .leading)
@@ -279,7 +280,7 @@ private struct ReportWorkspace: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let delta = review.previousWeekDelta {
                     Text("지난주 대비 · 완료 \(delta.completedCount) (\(formatDelta(delta.completedDelta))) · 진행 \(delta.inProgressCount) (\(formatDelta(delta.inProgressDelta))) · 예정 \(delta.plannedCount) (\(formatDelta(delta.plannedDelta)))")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .font(.callout).monospacedDigit().foregroundStyle(WorkLogTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 reviewIssueGroup(title: "근거(진행 기록) 없는 실적 항목", items: review.itemsWithoutEvidenceTitles)
@@ -316,6 +317,7 @@ private struct ReportWorkspace: View {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         Text("• \(item)").font(.callout).foregroundStyle(WorkLogTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(item)
                     }
                 }
             }
@@ -334,7 +336,9 @@ private struct ReportWorkspace: View {
     }
 
     private func formatDelta(_ value: Int) -> String {
-        value > 0 ? "+\(value)" : "\(value)"
+        if value > 0 { return "+\(value)" }
+        if value < 0 { return "−\(-value)" }
+        return "±0"
     }
 
     private var submissionControls: some View {
@@ -546,9 +550,6 @@ private struct ReportWorkspace: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if isWeekly {
             VStack(alignment: .leading, spacing: 12) {
-                DocumentModeToggle(mode: $previewMode,
-                                   accessibilityIdentifier: "weekly-report-display-mode",
-                                   help: "미리보기는 주간보고 서식을 표시하고, 텍스트는 클립보드에 복사되는 원문을 표시합니다.")
                 if previewMode == .preview {
                     SubmissionReportRichView(text: model.content)
                 } else {
@@ -560,6 +561,9 @@ private struct ReportWorkspace: View {
                         .accessibilityLabel("주간보고 복사 원문")
                         .accessibilityIdentifier("weekly-report-plain-text")
                 }
+                DocumentModeToggle(mode: $previewMode,
+                                   accessibilityIdentifier: "weekly-report-display-mode",
+                                   help: "미리보기는 주간보고 서식을 표시하고, 텍스트는 클립보드에 복사되는 원문을 표시합니다.")
             }
         } else {
             MarkdownDocumentView(markdown: model.content, accessibilityIdentifier: "performance-report-body")
@@ -658,17 +662,18 @@ private struct ReportWorkspace: View {
     }
 
     private func regenerationNotice(_ pending: ReportVersion) -> some View {
-        let added = model.pendingDiff.filter { $0.kind == .added }.count
-        let removed = model.pendingDiff.filter { $0.kind == .removed }.count
+        let diff = model.pendingDiff
+        let added = diff.filter { $0.kind == .added }.count
+        let removed = diff.filter { $0.kind == .removed }.count
         return VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
-                    diffSummaryText(added: added, removed: removed)
+                    diffSummaryText(added: added, removed: removed).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
-                    diffSummaryText(added: added, removed: removed)
+                    diffSummaryText(added: added, removed: removed).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Text("현재 본문은 유지됩니다. 닫아도 새 초안은 버전 목록에 남습니다.").font(.callout)
@@ -679,7 +684,7 @@ private struct ReportWorkspace: View {
             if model.hasChanges {
                 Text("새 초안을 적용하려면 현재 편집 내용을 먼저 저장하거나 되돌리세요.").font(.callout)
             }
-            if comparisonExpanded { ReportDiffView(pendingDiff: model.pendingDiff) }
+            if comparisonExpanded { ReportDiffView(pendingDiff: diff) }
         }.frame(maxWidth: .infinity, alignment: .leading).worklogCard()
     }
 
@@ -688,7 +693,6 @@ private struct ReportWorkspace: View {
             .font(.caption)
             .monospacedDigit()
             .foregroundStyle(WorkLogTheme.muted)
-            .fixedSize(horizontal: false, vertical: true)
     }
     @ViewBuilder private var pendingActions: some View {
         Button(comparisonExpanded ? "비교 접기" : "변경 비교") { comparisonExpanded.toggle() }
@@ -941,7 +945,7 @@ private struct ReportWorkspace: View {
     }
     private func generate() { retryAction = .generate; Task { await model.generate() } }
     private func copyReport() {
-        guard model.version != nil else { return }
+        guard model.version != nil, !model.content.isEmpty else { return }
         NSPasteboard.general.clearContents()
         copyFailed = !NSPasteboard.general.setString(model.content, forType: .string)
         if !copyFailed {

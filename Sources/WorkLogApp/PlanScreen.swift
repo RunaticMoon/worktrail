@@ -163,9 +163,11 @@ struct PlanScreen: View {
             }
             if let label = item.label, !label.isEmpty, !editingIds.contains(item.id) {
                 Text(label).font(.body).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(scopeTitle(item) + (item.candidateReason.map { " · \($0)" } ?? ""))
                 .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
     // Direct one-click actions; expanding a row is only needed to edit the label.
