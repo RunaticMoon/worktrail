@@ -10,6 +10,10 @@ import WorkLogCore
     let onCapture: () -> Void
     let onMemo: (String) -> Void
     let onTask: (String) -> Void
+    var onCaptureForDate: ((WorkDate) -> Void)? = nil
+    var onAddTaskActivity: ((String, WorkDate) -> Void)? = nil
+    var onOpenWeeklyReport: ((WorkDate) -> Void)? = nil
+    var onOpenDailyPerformance: ((WorkDate) -> Void)? = nil
     var projectNames: [String: String] = [:]
     var detailDismissalRevision: Int = 0
     @SceneStorage("worklog.day.region") private var selectedRegion = "timeline"
@@ -38,6 +42,7 @@ import WorkLogCore
                     Label("당시 상태 · \(KoreanDateLabel.monthDayWeekday(box.date, calendar: calendar)) 종료 기준", systemImage: "clock.arrow.circlepath")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
                 }
+                if let summary = model.aiSummary { aiSummaryDisclosure(summary) }
                     SegmentedFilterBar(title: "표시 영역", selection: $selectedRegion, items: [
                         SegmentedFilterItem(value: "timeline", label: "활동 기록", systemImage: "bolt",
                                             count: box.timeline.count,
@@ -64,7 +69,7 @@ import WorkLogCore
                     case "jira": sourceActivitiesColumn(box, source: .jira)
                     default: timeline(box)
                     }
-                    Text("⌃Tab 영역 전환 · ↑↓ 선택 · Return 열기")
+                    Text("⌘[·⌘] 날짜 이동 · ⌘T 오늘 · ⌃Tab 영역 전환 · ↑↓ 선택 · Return 열기")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
             } else if model.errorMessage == nil {
                 StateView(kind: .empty, title: "날짜를 선택하세요", detail: "기록을 불러오면 활동·업무·메모와 GitHub·Jira 기록을 보여드립니다.")
@@ -86,6 +91,7 @@ import WorkLogCore
         }
         .onChange(of: model.selectedDate) { _, _ in
             lastOpened = [:]; selectedRows = [:]
+            showsSummary = false
             timelineScrollID = nil; taskScrollID = nil; memoScrollID = nil
             githubScrollID = nil; jiraScrollID = nil
             model.load()
@@ -108,15 +114,50 @@ import WorkLogCore
 
     private var dateControls: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { dateNavigation; Spacer(minLength: 12); captureButton }
-            VStack(alignment: .leading, spacing: 8) { dateNavigation; captureButton }
+            HStack(spacing: 8) { dateNavigation; Spacer(minLength: 12); reportMenu; captureButton }
+            VStack(alignment: .leading, spacing: 8) {
+                dateNavigation
+                HStack(spacing: 8) { reportMenu; captureButton }
+            }
         }
     }
 
+    private var captureTitle: String {
+        if model.box?.isPast == true {
+            return "\(KoreanDateLabel.monthDayWeekday(model.selectedDate, calendar: calendar)) 기록 추가"
+        }
+        return "기록 추가"
+    }
+
+    private func triggerCapture() {
+        if let onCaptureForDate { onCaptureForDate(model.selectedDate) } else { onCapture() }
+    }
+
     private var captureButton: some View {
-        Button(action: onCapture) { Label("기록 추가", systemImage: "square.and.pencil") }
+        Button(action: triggerCapture) { Label(captureTitle, systemImage: "square.and.pencil") }
             .buttonStyle(.borderedProminent)
-            .worklogHelp("기록 추가", keys: "⌘N")
+            .worklogHelp(model.box?.isPast == true
+                ? "\(KoreanDateLabel.monthDayWeekday(model.selectedDate, calendar: calendar)) 날짜에 기록 추가"
+                : "기록 추가", keys: "⌘N")
+            .accessibilityLabel(captureTitle)
+    }
+
+    @ViewBuilder private var reportMenu: some View {
+        if onOpenWeeklyReport != nil || onOpenDailyPerformance != nil {
+            Menu {
+                if let onOpenWeeklyReport {
+                    Button("이 주의 주간보고 열기") { onOpenWeeklyReport(model.selectedDate) }
+                }
+                if let onOpenDailyPerformance {
+                    Button("이날 성과자료 열기") { onOpenDailyPerformance(model.selectedDate) }
+                }
+            } label: {
+                Label("보고서", systemImage: "doc.text")
+            }
+            .fixedSize()
+            .worklogHelp("선택한 날짜의 주간보고·성과자료 열기")
+            .accessibilityLabel("보고서")
+        }
     }
 
     private var heldToggle: some View {
@@ -127,11 +168,29 @@ import WorkLogCore
     private var dateNavigation: some View {
         HStack(spacing: 8) {
             Button("이전 날", systemImage: "chevron.left") { model.move(days: -1) }
-                .labelStyle(.iconOnly).accessibilityLabel("이전 날").worklogHelp("이전 날")
+                .labelStyle(.iconOnly).accessibilityLabel("이전 날").worklogHelp("이전 날", keys: "⌘[")
             WorkDatePicker(title: "업무일", value: $model.selectedDate, calendar: calendar, showsTitle: false)
             Button("다음 날", systemImage: "chevron.right") { model.move(days: 1) }
-                .labelStyle(.iconOnly).accessibilityLabel("다음 날").worklogHelp("다음 날")
+                .labelStyle(.iconOnly).accessibilityLabel("다음 날").worklogHelp("다음 날", keys: "⌘]")
             Button("오늘로") { model.showToday() }
+                .disabled(model.box?.isToday == true)
+                .worklogHelp("오늘로", keys: "⌘T")
+        }
+    }
+
+    private func aiSummaryDisclosure(_ summary: ReportVersion) -> some View {
+        SectionDisclosure(title: "하루 AI 정리",
+                          summary: summary.state == .confirmed ? "확정" : "초안",
+                          isExpanded: $showsSummary) {
+            VStack(alignment: .leading, spacing: 8) {
+                StatusBadge(label: summary.state == .confirmed ? "확정" : "초안", systemImage: "doc.text", tone: .neutral)
+                HStack {
+                    Text(summary.createdAt, style: .date)
+                    Text(summary.createdAt, style: .time)
+                }.font(.callout).foregroundStyle(WorkLogTheme.muted).environment(\.timeZone, calendar.timeZone)
+                Text(summary.content).textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -143,7 +202,7 @@ import WorkLogCore
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if box.timeline.isEmpty {
                             StateView(kind: .empty, title: "타임라인 기록이 없습니다", detail: "메모와 업무의 변화를 기록하면 여기에 표시됩니다.",
-                                      actionTitle: "기록 추가 ⌘N", action: onCapture)
+                                      actionTitle: "기록 추가 ⌘N", action: triggerCapture)
                         }
                         ForEach(box.timeline) { entry in
                             timelineRow(entry, in: box).padding(.vertical, 12).padding(.horizontal, 8)
@@ -293,43 +352,62 @@ import WorkLogCore
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if box.tasks.isEmpty {
                             StateView(kind: .empty, title: "표시할 업무가 없습니다", detail: "예정·진행 중인 업무와 이날 활동한 업무를 모아 보여드립니다.",
-                                      actionTitle: "기록 추가 ⌘N", action: onCapture)
+                                      actionTitle: "기록 추가 ⌘N", action: triggerCapture)
                         }
                         ForEach(box.tasks) { row in
-                            Button {
-                                selectRow(row.id, region: "tasks")
-                                lastOpened["tasks"] = row.id
-                                onTask(row.taskId)
-                            } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(row.title).font(.body.weight(.medium)).foregroundStyle(WorkLogTheme.text)
-                                        if !row.projectIds.isEmpty {
-                                            Text(projectSummary(row.projectIds))
-                                                .font(.callout).foregroundStyle(WorkLogTheme.muted)
-                                                .help(row.projectIds.map { projectNames[$0] ?? "프로젝트" }.joined(separator: " · "))
+                            HStack(alignment: .center, spacing: 4) {
+                                Button {
+                                    selectRow(row.id, region: "tasks")
+                                    lastOpened["tasks"] = row.id
+                                    onTask(row.taskId)
+                                } label: {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(row.title).font(.body.weight(.medium)).foregroundStyle(WorkLogTheme.text)
+                                            if !row.projectIds.isEmpty {
+                                                Text(projectSummary(row.projectIds))
+                                                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                                    .help(row.projectIds.map { projectNames[$0] ?? "프로젝트" }.joined(separator: " · "))
+                                            }
+                                            HStack(spacing: 12) {
+                                                if row.startedOnDay { Text("이날 시작") }
+                                                if row.completedOnDay { Text("이날 완료") }
+                                                if let due = row.dueOn { Text("마감 \(KoreanDateLabel.monthDayWeekday(due, calendar: calendar))") }
+                                            }.font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                        }.frame(maxWidth: .infinity, alignment: .leading)
+                                        Label {
+                                            Text(row.status.koreanLabel).foregroundStyle(WorkLogTheme.text)
+                                        } icon: {
+                                            Image(systemName: row.status.badgeSymbol)
+                                                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : row.status.badgeTone.color)
+                                                .accessibilityHidden(true)
                                         }
-                                        HStack(spacing: 12) {
-                                            if row.startedOnDay { Text("이날 시작") }
-                                            if row.completedOnDay { Text("이날 완료") }
-                                            if let due = row.dueOn { Text("마감 \(KoreanDateLabel.monthDayWeekday(due, calendar: calendar))") }
-                                        }.font(.callout).foregroundStyle(WorkLogTheme.muted)
-                                    }.frame(maxWidth: .infinity, alignment: .leading)
-                                    Label {
-                                        Text(row.status.koreanLabel).foregroundStyle(WorkLogTheme.text)
-                                    } icon: {
-                                        Image(systemName: row.status.badgeSymbol)
-                                            .foregroundStyle(contrast == .increased ? WorkLogTheme.text : row.status.badgeTone.color)
-                                            .accessibilityHidden(true)
+                                        .font(.callout).fixedSize()
                                     }
-                                    .font(.callout).fixedSize()
+                                    .multilineTextAlignment(.leading).padding(.vertical, 12).padding(.horizontal, 8)
+                                    .contentShape(Rectangle())
+                                }.buttonStyle(WorkLogSourceRowStyle(isSelected: selectedRows["tasks"] == row.id,
+                                    isFocused: focusedRegion == "tasks" && selectedRows["tasks"] == row.id))
+                                    .focusable(false)
+                                    .accessibilityHint("Return으로 업무 상세 열기")
+                                    .accessibilityAddTraits(selectedRows["tasks"] == row.id ? .isSelected : [])
+                                    .contextMenu {
+                                        if let onAddTaskActivity {
+                                            Button("진행 기록 추가") { onAddTaskActivity(row.taskId, box.date) }
+                                        }
+                                        Button("업무 상세 열기") { onTask(row.taskId) }
+                                    }
+                                if let onAddTaskActivity {
+                                    Button { onAddTaskActivity(row.taskId, box.date) } label: {
+                                        Image(systemName: "plus.bubble")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .focusable(false)
+                                    .accessibilityLabel("\(row.title) 진행 기록 추가")
+                                    .worklogHelp("이 업무에 진행 기록 추가")
                                 }
-                                .multilineTextAlignment(.leading).padding(.vertical, 12).padding(.horizontal, 8)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(WorkLogSourceRowStyle(isSelected: selectedRows["tasks"] == row.id,
-                                isFocused: focusedRegion == "tasks" && selectedRows["tasks"] == row.id))
-                                .focusable(false).id(row.id).accessibilityHint("Return으로 업무 상세 열기")
-                                .accessibilityAddTraits(selectedRows["tasks"] == row.id ? .isSelected : [])
+                            }
+                            .id(row.id)
                             Divider()
                         }
                     }.scrollTargetLayout().frame(maxWidth: 1120, alignment: .leading).padding(.trailing, 8)
@@ -356,7 +434,7 @@ import WorkLogCore
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if box.memos.isEmpty {
                             StateView(kind: .empty, title: "메모가 없습니다", detail: "확인한 내용이나 떠오른 생각을 남겨보세요.",
-                                      actionTitle: "기록 추가 ⌘N", action: onCapture)
+                                      actionTitle: "기록 추가 ⌘N", action: triggerCapture)
                         }
                         ForEach(box.memos) { memo in
                             VStack(alignment: .leading, spacing: 8) {
@@ -376,18 +454,6 @@ import WorkLogCore
                             .accessibilityAddTraits(selectedRows["memos"] == memo.id ? .isSelected : [])
                             .id(memo.id)
                             Divider()
-                        }
-                        if let summary = model.aiSummary {
-                            DisclosureGroup("하루 AI 정리", isExpanded: $showsSummary) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                StatusBadge(label: summary.state == .confirmed ? "확정" : "초안", systemImage: "doc.text", tone: .neutral)
-                                HStack {
-                                    Text(summary.createdAt, style: .date)
-                                    Text(summary.createdAt, style: .time)
-                                }.font(.callout).foregroundStyle(WorkLogTheme.muted).environment(\.timeZone, calendar.timeZone)
-                                Text(summary.content).textSelection(.enabled)
-                                }.padding(.top, 8)
-                            }.padding(.vertical, 12)
                         }
                     }.scrollTargetLayout().frame(maxWidth: 1120, alignment: .leading).padding(.trailing, 8)
                 }
@@ -513,6 +579,16 @@ import WorkLogCore
             let offset = modifiers.contains(.shift) ? -1 : 1
             selectedRegion = regions[(index + offset + regions.count) % regions.count]
             return true
+        }
+        if modifiers == [.command] {
+            switch event.keyCode {
+            case 33: model.move(days: -1); return true      // ⌘[
+            case 30: model.move(days: 1); return true       // ⌘]
+            case 17:                                        // ⌘T
+                if model.box?.isToday != true { model.showToday() }
+                return true
+            default: break
+            }
         }
         return false
     }

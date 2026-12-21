@@ -5,11 +5,15 @@ import WorkLogCore
 
 @MainActor struct TaskListScreen: View {
     @Environment(\.worklogContentAutofocus) private var contentAutofocus
+    @Environment(\.colorSchemeContrast) private var contrast
     @Bindable var model: TaskListModel
     let onOpen: (String) -> Void
     let onCapture: () -> Void
+    var onAddActivity: ((String) -> Void)? = nil
+    var onQuickStatus: ((String, TaskStatus) -> Void)? = nil
     var detailDismissalRevision: Int = 0
     @State private var selection: String?
+    @State private var lastSelection: String?
     @State private var projectFilter: TaskProjectFilter = .all
     @State private var sortOrder: TaskListSort = .defaultOrder
     @State private var usesHorizontalSearchControls = false
@@ -23,6 +27,7 @@ import WorkLogCore
         Set(model.rows.flatMap(\.projectNames)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
     private var isFiltering: Bool { model.isSearching || projectFilter != .all || model.hasExecutionFilters }
+    private var overdueDueTone: Color { contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color }
     private var visibleRows: [TaskListRow] {
         results.visibleRows(showsClosedRows: isFiltering || model.isClosedExpanded)
     }
@@ -47,18 +52,19 @@ import WorkLogCore
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: Bool.self) { $0.size.width >= 700 } action: { usesHorizontalSearchControls = $0 }
+            quickFilterStrip
             executionControls
             if let error = model.errorMessage {
                 RecoveryNotice(failed: error, preserved: "저장된 업무와 검색어는 그대로입니다.", retry: { model.load() })
             } else if model.rows.isEmpty {
-                StateView(kind: .empty, title: "첫 업무를 기록하세요", detail: "빠른 입력의 업무 유형에서 업무를 등록할 수 있습니다.",
+                StateView(kind: .empty, title: "첫 업무를 기록하세요", detail: "빠른 입력의 업무 유형에서 업무를 등록하거나 새 업무 ⌘N으로 바로 추가하세요.",
                     actionTitle: "새 업무 ⌘N", action: onCapture)
             } else if results.rows.isEmpty {
                 StateView(kind: .noResults, title: "일치하는 업무가 없습니다", detail: "검색어·프로젝트·실행·상태 조건을 확인하세요.",
                     actionTitle: "검색·필터 초기화", action: clearFilters)
             } else {
                 ScrollViewReader { proxy in
-                    List(selection: $selection) {
+                    List(selection: selectionBinding) {
                         if !results.openRows.isEmpty {
                             Section("현재 업무 \(results.openRows.count)개") {
                                 ForEach(results.openRows) { row in selectableTaskRow(row) }
@@ -131,9 +137,23 @@ import WorkLogCore
             }
         }
         .onChange(of: visibleRows.map(\.id)) { _, ids in
-            if let selection, !ids.contains(selection) { self.selection = listFocused ? ids.first : nil }
-            else if selection == nil && listFocused { selection = ids.first }
+            if let selection, !ids.contains(selection) {
+                self.selection = listFocused ? ids.first : nil
+            } else if selection == nil && listFocused {
+                // Restore the previously selected row when filters clear and it reappears.
+                if let last = lastSelection, ids.contains(last) { selection = last }
+                else { selection = ids.first }
+            }
         }
+    }
+
+    /// Records the row the user selected (clicks and arrow keys) so a filtered-out selection
+    /// can be restored when filters clear. Programmatic fallbacks do not overwrite it.
+    private var selectionBinding: Binding<String?> {
+        Binding(get: { selection }, set: { newValue in
+            selection = newValue
+            if let newValue { lastSelection = newValue }
+        })
     }
 
     private var queryField: some View {
@@ -142,6 +162,65 @@ import WorkLogCore
             .accessibilityIdentifier("task-list-query")
             .focused($queryFocused)
             .worklogHelp("업무 이름으로 찾기 · ↓ 목록으로 이동 · Return 열기", keys: "⌘⌥F")
+    }
+
+    /// Compact one-click lenses over the existing execution/state filters. Detailed Pickers stay below.
+    private var quickFilterStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(TaskListQuickLens.allCases, id: \.self) { lens in
+                    quickLensButton(lens)
+                }
+            }
+            .padding(.vertical, 1)
+        }
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("빠른 필터")
+        .accessibilityIdentifier("task-list-quick-filters")
+    }
+
+    private func quickLensButton(_ lens: TaskListQuickLens) -> some View {
+        let isActive = lens.isActive(execution: model.executionFilter, state: model.stateFilter)
+        let count = quickLensCount(lens)
+        let label = Text(lens == .all ? lens.title : "\(lens.title) \(count)")
+            .monospacedDigit()
+            .fixedSize()
+        return Group {
+            if isActive {
+                Button(action: { applyQuickLens(lens) }) { label }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(action: { applyQuickLens(lens) }) { label }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .controlSize(.small)
+        .accessibilityLabel(Text(lens == .all ? lens.title : "\(lens.title) \(count)개"))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .worklogHelp(lens.help, keys: lens == .all ? nil : "다시 누르면 전체")
+        .accessibilityIdentifier("task-list-quick-\(lens.rawValue)")
+    }
+
+    private func quickLensCount(_ lens: TaskListQuickLens) -> Int {
+        model.matchingRows(execution: lens.execution, state: lens.state)
+            .filter { projectFilter.includes($0) }
+            .count
+    }
+
+    private func applyQuickLens(_ lens: TaskListQuickLens) {
+        if lens == .all {
+            model.executionFilter = .all
+            model.stateFilter = .all
+        } else if lens.isActive(execution: model.executionFilter, state: model.stateFilter) {
+            // Clicking the active lens returns to 전체.
+            model.executionFilter = .all
+            model.stateFilter = .all
+        } else {
+            model.executionFilter = lens.execution
+            model.stateFilter = lens.state
+        }
     }
 
     private var executionControls: some View {
@@ -212,7 +291,11 @@ import WorkLogCore
     private func focusList() {
         guard !visibleRows.isEmpty else { return }
         if !visibleRows.contains(where: { $0.id == selection }) {
-            selection = visibleRows.first?.id
+            if let last = lastSelection, visibleRows.contains(where: { $0.id == last }) {
+                selection = last
+            } else {
+                selection = visibleRows.first?.id
+            }
         }
         queryFocused = false
         listFocused = true
@@ -243,14 +326,44 @@ import WorkLogCore
     }
 
     private func selectableTaskRow(_ row: TaskListRow) -> some View {
-        taskRow(row)
-            .tag(row.id)
-            .id(row.id)
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen(row.id) })
-            .accessibilityLabel(Text(rowLabel(row)))
-            .accessibilityHint("Return 또는 더블클릭으로 업무 상세 열기")
-            .accessibilityAction(named: Text("업무 상세 열기")) { onOpen(row.id) }
+        HStack(alignment: .top, spacing: 0) {
+            // Row content is one combined accessibility element; the inline action stays separate.
+            taskRow(row)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text(rowLabel(row)))
+                .accessibilityHint("Return 또는 더블클릭으로 업무 상세 열기")
+                .accessibilityAction(named: Text("업무 상세 열기")) { onOpen(row.id) }
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen(row.id) })
+            if let onAddActivity {
+                Button { onAddActivity(row.id) } label: { Image(systemName: "plus.bubble") }
+                    .buttonStyle(.borderless)
+                    .focusable(false)
+                    .padding(.top, 9)
+                    .padding(.trailing, 8)
+                    .accessibilityLabel("\(row.title) 진행 기록 추가")
+                    .worklogHelp("이 업무에 진행 기록 추가")
+            }
+        }
+        .tag(row.id)
+        .id(row.id)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if let onAddActivity {
+                Button("진행 기록 추가") { onAddActivity(row.id) }
+            }
+            if let onQuickStatus {
+                Menu("상태 변경") {
+                    ForEach(TaskListQuickStatus.allCases, id: \.self) { target in
+                        if target.status != row.status {
+                            Button(target.title) { onQuickStatus(row.id, target.status) }
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("업무 상세 열기") { onOpen(row.id) }
+        }
     }
 
     private func taskRow(_ row: TaskListRow) -> some View {
@@ -271,8 +384,6 @@ import WorkLogCore
         }
         .padding(.horizontal, 8).padding(.vertical, 7)
         .frame(minHeight: WorkLogTheme.rowHeight)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Return으로 업무 상세 열기")
     }
 
     private func statusBadge(_ status: TaskStatus?) -> some View {
@@ -294,7 +405,7 @@ import WorkLogCore
         }
         if let due = row.dueLabel {
             Label(due, systemImage: row.isOverdue ? "exclamationmark.triangle" : "calendar")
-                .foregroundStyle(row.isOverdue ? .primary : .secondary)
+                .foregroundStyle(row.isOverdue ? AnyShapeStyle(overdueDueTone) : AnyShapeStyle(.secondary))
                 .fixedSize()
                 .help(row.isOverdue ? "마감이 지난 업무 · \(due)" : "마감 · \(due)")
         }
@@ -317,6 +428,81 @@ import WorkLogCore
         if names.count > 2 { label += " 외 \(names.count - 2)" }
         return label
     }
+}
+
+/// One-click filter lenses. Each lens maps to the existing execution/state filter pair so
+/// the detailed Pickers below always reflect the same state.
+private enum TaskListQuickLens: String, CaseIterable {
+    case all
+    case dueToday
+    case overdue
+    case thisWeek
+    case inProgress
+    case completed
+
+    var title: String {
+        switch self {
+        case .all: return "전체"
+        case .dueToday: return "오늘 마감"
+        case .overdue: return "마감 지남"
+        case .thisWeek: return "이번 주 계획"
+        case .inProgress: return "진행 중"
+        case .completed: return "완료"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .all: return "모든 업무 보기"
+        case .dueToday: return "오늘 마감인 업무만 보기"
+        case .overdue: return "마감이 지난 업무만 보기"
+        case .thisWeek: return "이번 주 계획에 포함된 업무만 보기"
+        case .inProgress: return "진행 중인 업무만 보기"
+        case .completed: return "완료된 업무만 보기"
+        }
+    }
+
+    var execution: TaskExecutionFilter {
+        switch self {
+        case .all, .inProgress, .completed: return .all
+        case .dueToday: return .dueToday
+        case .overdue: return .overdue
+        case .thisWeek: return .thisWeek
+        }
+    }
+
+    var state: TaskStateFilter {
+        switch self {
+        case .all, .dueToday, .overdue, .thisWeek: return .all
+        case .inProgress: return .inProgress
+        case .completed: return .completed
+        }
+    }
+
+    func isActive(execution currentExecution: TaskExecutionFilter, state currentState: TaskStateFilter) -> Bool {
+        currentExecution == execution && currentState == state
+    }
+}
+
+/// Legal target statuses for the row's quick status submenu.
+private enum TaskListQuickStatus: String, CaseIterable {
+    case planned
+    case inProgress
+    case onHold
+    case completed
+    case cancelled
+
+    var status: TaskStatus {
+        switch self {
+        case .planned: return .planned
+        case .inProgress: return .inProgress
+        case .onHold: return .onHold
+        case .completed: return .completed
+        case .cancelled: return .cancelled
+        }
+    }
+
+    var title: String { status.koreanLabel }
 }
 
 private enum TaskProjectFilter: Hashable {

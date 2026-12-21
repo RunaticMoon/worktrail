@@ -10,10 +10,12 @@ struct WeeklyReportScreen: View {
     let quiz: QuizModel
     let calendar: WorkCalendar
     let onManageTemplates: () -> Void
+    var onOpenOtherFamily: ((ReportFamily, WorkDate) -> Void)? = nil
 
     var body: some View {
         ReportWorkspace(model: model, family: .submission, plan: plan, quiz: quiz,
-                        calendar: calendar, onManageTemplates: onManageTemplates)
+                        calendar: calendar, onManageTemplates: onManageTemplates,
+                        onOpenOtherFamily: onOpenOtherFamily)
     }
 }
 
@@ -22,10 +24,12 @@ struct PerformanceReportScreen: View {
     let model: ReportsModel
     let calendar: WorkCalendar
     let onManageTemplates: () -> Void
+    var onOpenOtherFamily: ((ReportFamily, WorkDate) -> Void)? = nil
 
     var body: some View {
         ReportWorkspace(model: model, family: .performance, plan: nil, quiz: nil,
-                        calendar: calendar, onManageTemplates: onManageTemplates)
+                        calendar: calendar, onManageTemplates: onManageTemplates,
+                        onOpenOtherFamily: onOpenOtherFamily)
     }
 }
 
@@ -48,7 +52,8 @@ struct ReportsScreen: View {
             .disabled(model.isGenerating || model.hasChanges)
             .padding(WorkLogTheme.contentInset)
             ReportWorkspace(model: model, family: model.family, plan: plan, quiz: quiz,
-                            calendar: calendar, onManageTemplates: onManageTemplates)
+                            calendar: calendar, onManageTemplates: onManageTemplates,
+                            onOpenOtherFamily: nil)
                 .id(model.family)
         }
     }
@@ -62,6 +67,7 @@ private struct ReportWorkspace: View {
     let quiz: QuizModel?
     let calendar: WorkCalendar
     let onManageTemplates: (() -> Void)?
+    let onOpenOtherFamily: ((ReportFamily, WorkDate) -> Void)?
     @State private var evidenceExpanded = false
     @State private var comparisonExpanded = false
     @State private var copyFailed = false
@@ -98,10 +104,11 @@ private struct ReportWorkspace: View {
                                     versionControls(version)
                                     Spacer(minLength: 8)
                                     reportActions
+                                    topGenerationButton
                                 }
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack(spacing: 12) { versionControls(version) }
-                                    HStack(spacing: 8) { reportActions }
+                                    HStack(spacing: 8) { reportActions; topGenerationButton }
                                 }
                             }
                         }
@@ -127,8 +134,9 @@ private struct ReportWorkspace: View {
                                     Text("보고서 초안 생성 중…").font(.callout)
                                 }
                             }
-                            reportBody(editorHeight: min(600, max(240, geometry.size.height - 252)))
+                            // Unconfirmed plans and remaining questions stay visible (collapsed) before the body.
                             weeklySupport
+                            reportBody(editorHeight: min(600, max(240, geometry.size.height - 252)))
                             if let version = model.version {
                                 reviewDetails(version)
                                 evidenceDetails
@@ -147,10 +155,7 @@ private struct ReportWorkspace: View {
         .navigationTitle(title)
         .worklogFocusContent { focusContent() }
         .background(WorkLogKeyHandler { event in
-            guard event.keyCode == 14,
-                  event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command else { return false }
-            if !event.isARepeat { focusContent() }
-            return true
+            handleKey(event)
         })
         .task { await prepareScreen() }
         .onChange(of: model.hasChanges) { _, changed in
@@ -189,6 +194,35 @@ private struct ReportWorkspace: View {
         else { generateFocused = true }
     }
 
+    /// Explicit chords only; ordinary typing stays with the first responder.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.keyCode == 14, modifiers == .command {
+            if !event.isARepeat { focusContent() }
+            return true
+        }
+        // ⌘[ / ⌘] move to the previous / next week or performance period.
+        if [33, 30].contains(event.keyCode), modifiers == .command {
+            guard !selectionLocked, !isPreparingScreen, model.family == family else { return false }
+            if !event.isARepeat {
+                if isWeekly {
+                    model.moveSubmissionWeek(by: event.keyCode == 33 ? -1 : 1)
+                    Task { await prepareScreen() }
+                } else {
+                    model.movePerformancePeriod(by: event.keyCode == 33 ? -1 : 1)
+                }
+            }
+            return true
+        }
+        // ⇧⌘R creates a new draft version.
+        if event.keyCode == 15, modifiers == [.command, .shift] {
+            guard !selectionLocked, model.pendingRegeneration == nil, model.family == family else { return false }
+            if !event.isARepeat { generate() }
+            return true
+        }
+        return false
+    }
+
     @ViewBuilder private var weeklySupport: some View {
         if isWeekly, let plan, let quiz {
             Divider()
@@ -222,15 +256,49 @@ private struct ReportWorkspace: View {
         }
     }
     @ViewBuilder private var submissionSelection: some View {
-        WorkDatePicker(title: "보고 주", value: Binding(
-            get: { model.reportDate }, set: { date in
-                let week = Periods(calendar: calendar).weekStart(containing: date)
-                guard week != model.submissionPeriods.plan.start else { return }
-                model.reportDate = week
-                Task { await prepareScreen() }
-            }), calendar: calendar)
+        HStack(spacing: 8) {
+            Button { moveSubmissionWeek(by: -1) } label: {
+                Label("이전 주", systemImage: "chevron.left")
+            }
+            .accessibilityLabel("이전 주")
+            .worklogHelp("이전 주의 주간보고 보기", keys: "⌘[")
             .disabled(selectionLocked || isPreparingScreen)
+            WorkDatePicker(title: "보고 주", value: Binding(
+                get: { model.reportDate }, set: { date in
+                    let week = Periods(calendar: calendar).weekStart(containing: date)
+                    guard week != model.submissionPeriods.plan.start else { return }
+                    model.reportDate = week
+                    Task { await prepareScreen() }
+                }), calendar: calendar)
+                .disabled(selectionLocked || isPreparingScreen)
+            Button { moveSubmissionWeek(by: 1) } label: {
+                Label("다음 주", systemImage: "chevron.right")
+            }
+            .accessibilityLabel("다음 주")
+            .worklogHelp("다음 주의 주간보고 보기", keys: "⌘]")
+            .disabled(selectionLocked || isPreparingScreen)
+            Button("이번 주") { selectCurrentSubmissionWeek() }
+                .disabled(selectionLocked || isPreparingScreen || model.isCurrentSubmissionWeek)
+                .worklogHelp("이번 주 주간보고로 돌아가기")
+        }
         reportHistory
+        if onOpenOtherFamily != nil {
+            Button("성과자료 보기") { openOtherFamily(.performance, model.submissionPeriods.previous.start) }
+                .disabled(selectionLocked || isPreparingScreen)
+                .worklogHelp("같은 기간의 성과자료 보기 · 주간보고와 별도 리포트입니다")
+        }
+    }
+    private func moveSubmissionWeek(by weeks: Int) {
+        model.moveSubmissionWeek(by: weeks)
+        Task { await prepareScreen() }
+    }
+    private func selectCurrentSubmissionWeek() {
+        model.selectCurrentSubmissionWeek()
+        Task { await prepareScreen() }
+    }
+    private func openOtherFamily(_ other: ReportFamily, _ date: WorkDate) {
+        guard let onOpenOtherFamily, !selectionLocked else { return }
+        onOpenOtherFamily(other, date)
     }
     @ViewBuilder private var submissionRanges: some View {
         Text("실적 \(KoreanDateLabel.range(model.submissionPeriods.previous, calendar: calendar, includeYear: true))")
@@ -260,7 +328,7 @@ private struct ReportWorkspace: View {
                     Text("작성: \(version.generator == "deterministic" ? "기록 기반" : "AI 초안")" + (version.aiModel.map { " · \($0)" } ?? ""))
                         .font(.caption).foregroundStyle(WorkLogTheme.muted)
                 }
-                if let status = model.aiJobStatus { Text("AI 상태: \(status.rawValue)").font(.caption) }
+                if let status = model.aiJobStatus { Text("AI 상태: \(aiJobStatusTitle(status))").font(.caption) }
             }.padding(.top, 8)
         }
         .accessibilityIdentifier("reports-writing-options-disclosure")
@@ -312,19 +380,48 @@ private struct ReportWorkspace: View {
                     RecoveryNotice(failed: "보고서를 복사하지 못했습니다.", preserved: "현재 본문과 확정 상태는 그대로입니다.",
                                    retryTitle: "다시 복사", retry: { copyReport() })
                 }
-                if model.isStale {
-                    Label("원본 변경됨 · 새 초안에서 최신 기록·계획을 반영할 수 있습니다.", systemImage: "arrow.clockwise")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if model.isStale { staleBanner }
             } else if !model.isGenerating && model.errorMessage == nil {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("이 기간에 저장한 보고서가 없습니다.").font(.body.weight(.medium))
                     Text(isWeekly ? "지난주 기록과 이번 주 확정 계획으로 초안을 준비합니다." : "기간을 선택하고 아래에서 초안을 만드세요.")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    Button("초안 만들기") { generate() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(selectionLocked || model.pendingRegeneration != nil)
+                        .worklogHelp("기록과 확정 계획으로 새 버전 만들기", keys: "⇧⌘R")
+                        .padding(.top, 4)
                 }.padding(.vertical, 24)
             }
         }
+    }
+
+    /// A clear inline banner with a direct action so stale reports can be refreshed in one click.
+    private var staleBanner: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                staleBannerLabel
+                Spacer(minLength: 8)
+                staleBannerAction
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                staleBannerLabel
+                staleBannerAction
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkLogTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
+    }
+    private var staleBannerLabel: some View {
+        Label("원본 변경됨 · 새 초안에서 최신 기록·계획을 반영할 수 있습니다.", systemImage: "arrow.clockwise")
+            .font(.callout).foregroundStyle(WorkLogTheme.text)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    private var staleBannerAction: some View {
+        Button("새 초안 만들기") { generate() }
+            .disabled(selectionLocked || model.pendingRegeneration != nil)
+            .worklogHelp("최신 기록·계획으로 새 버전 만들기 · 현재 본문은 유지", keys: "⇧⌘R")
     }
 
     @ViewBuilder private var reportPreview: some View {
@@ -402,9 +499,15 @@ private struct ReportWorkspace: View {
             .focusable().focused($generateFocused)
             .worklogKeyboardActivation { generate() }
             .disabled(selectionLocked || model.pendingRegeneration != nil)
-            .worklogHelp("기록과 확정 계획으로 새 버전 만들기 · 저장한 수정본과 확정본 보존")
+            .worklogHelp("기록과 확정 계획으로 새 버전 만들기 · 저장한 수정본과 확정본 보존", keys: "⇧⌘R")
         Button("다시 불러오기") { loadSelection() }.disabled(selectionLocked)
             .worklogHelp("선택한 기간의 보고서와 원본 변경 여부 확인")
+    }
+    /// Compact generation action kept in the top bar so it stays visible above the fold.
+    private var topGenerationButton: some View {
+        Button(model.version == nil ? "초안 만들기" : model.regenerateTitle) { generate() }
+            .disabled(selectionLocked || isPreparingScreen || model.pendingRegeneration != nil)
+            .worklogHelp("기록과 확정 계획으로 새 버전 만들기 · 저장한 수정본과 확정본 보존", keys: "⇧⌘R")
     }
 
     private func regenerationNotice(_ pending: ReportVersion) -> some View {
@@ -522,7 +625,34 @@ private struct ReportWorkspace: View {
             Text("평가 기간").tag(PeriodType.yearly).disabled(model.evaluationPeriods.isEmpty)
         }.frame(width: 160).disabled(selectionLocked)
         if model.evaluationPeriodId == nil {
-            WorkDatePicker(title: "기준일", value: $model.performanceDate, calendar: calendar).disabled(selectionLocked)
+            HStack(spacing: 8) {
+                Button { movePerformancePeriod(by: -1) } label: {
+                    Label("이전", systemImage: "chevron.left")
+                }
+                .accessibilityLabel("이전 기간")
+                .worklogHelp("이전 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘[")
+                .disabled(selectionLocked || isPreparingScreen)
+                WorkDatePicker(title: "기준일", value: $model.performanceDate, calendar: calendar)
+                    .disabled(selectionLocked || isPreparingScreen)
+                Button { movePerformancePeriod(by: 1) } label: {
+                    Label("다음", systemImage: "chevron.right")
+                }
+                .accessibilityLabel("다음 기간")
+                .worklogHelp("다음 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘]")
+                .disabled(selectionLocked || isPreparingScreen)
+                if model.periodType == .daily {
+                    Button("어제") { selectPerformanceYesterday() }
+                        .disabled(selectionLocked || isPreparingScreen)
+                        .worklogHelp("어제 하루 성과자료 보기")
+                    Button("오늘") { selectPerformanceToday() }
+                        .disabled(selectionLocked || isPreparingScreen || model.performanceDate == model.today)
+                        .worklogHelp("오늘 하루 성과자료 보기")
+                } else {
+                    Button("이번 기간") { selectPerformanceToday() }
+                        .disabled(selectionLocked || isPreparingScreen)
+                        .worklogHelp("오늘이 속한 \(periodTitle(model.periodType)) 기간 보기")
+                }
+            }
         } else {
             Picker("평가 기간", selection: $model.evaluationPeriodId) {
                 ForEach(model.evaluationPeriods) { period in
@@ -530,6 +660,30 @@ private struct ReportWorkspace: View {
                 }
             }.frame(maxWidth: 360).disabled(selectionLocked)
         }
+        if onOpenOtherFamily != nil {
+            let targetDate: WorkDate = {
+                if let evaluationId = model.evaluationPeriodId,
+                   let period = model.evaluationPeriods.first(where: { $0.id == evaluationId }) {
+                    return period.range.start
+                }
+                return model.report?.range.start ?? model.performanceDate
+            }()
+            Button("주간보고 보기") { openOtherFamily(.submission, targetDate) }
+                .disabled(selectionLocked || isPreparingScreen)
+                .worklogHelp("선택한 기간 시작일이 속한 주의 주간보고 보기 · 성과자료와 별도 리포트입니다")
+        }
+    }
+    private func movePerformancePeriod(by offset: Int) {
+        model.movePerformancePeriod(by: offset)
+        copyFailed = false
+    }
+    private func selectPerformanceToday() {
+        model.selectPerformanceToday()
+        copyFailed = false
+    }
+    private func selectPerformanceYesterday() {
+        model.selectPerformanceYesterday()
+        copyFailed = false
     }
     private var evaluationDisclosure: some View {
         Button("평가 기간 만들기") { evaluationPresented.toggle() }
@@ -651,6 +805,17 @@ private struct ReportWorkspace: View {
     }
     private func stateTitle(_ state: ReportVersionState) -> String {
         switch state { case .draft: return "초안"; case .edited: return "수정본"; case .confirmed: return "확정본"; case .superseded: return "이전 버전" }
+    }
+    private func aiJobStatusTitle(_ status: AIJobStatus) -> String {
+        switch status {
+        case .queued: return "대기 중"
+        case .running: return "실행 중"
+        case .succeeded: return "완료"
+        case .failed: return "실패"
+        case .blockedAuth: return "인증 필요"
+        case .blockedPolicy: return "정책 제한"
+        case .cancelled: return "취소됨"
+        }
     }
     private func periodTitle(_ type: PeriodType) -> String {
         switch type { case .daily: return "일간"; case .weekly: return "주간"; case .monthly: return "월간"; case .quarterly: return "분기"; case .yearly: return "평가 기간" }

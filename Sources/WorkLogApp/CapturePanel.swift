@@ -161,9 +161,11 @@ extension View {
         }
     }
 
-    func show() {
+    func show(defaultDate: WorkDate? = nil, beginSession: Bool = true) {
         guard let session, let secrets else { return }
-        session.beginSession()
+        if beginSession {
+            session.beginSession(defaultDate: defaultDate)
+        }
         panel.prepareLayout(for: session.tab, opening: !panel.isVisible)
         if !panel.isVisible {
             previousApp = NSWorkspace.shared.frontmostApplication

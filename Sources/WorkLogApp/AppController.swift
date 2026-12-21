@@ -607,13 +607,101 @@ import WorkLogCore
         return reports
     }
 
-    func showCapture() {
+    func openWeeklyReport(containing date: WorkDate) {
+        guard let environment, let reports = reportEditor(for: .submission) else { return }
+        reports.reportDate = environment.periods.weekStart(containing: date)
+        reports.loadSelection()
+        plan?.selectWeek(reports.reportDate)
+        route = .weekly
+    }
+
+    func openDailyPerformance(on date: WorkDate) {
+        guard let reports = reportEditor(for: .performance) else { return }
+        reports.evaluationPeriodId = nil
+        reports.periodType = .daily
+        reports.performanceDate = date
+        reports.loadSelection()
+        route = .performance
+    }
+
+    func openOtherReportFamily(_ family: ReportFamily, containing date: WorkDate) {
+        guard let environment, let reports = reportEditor(for: family) else { return }
+        if family == .submission {
+            reports.reportDate = environment.periods.weekStart(containing: date)
+            reports.loadSelection()
+            plan?.selectWeek(reports.reportDate)
+            route = .weekly
+        } else {
+            reports.evaluationPeriodId = nil
+            reports.periodType = .weekly
+            reports.performanceDate = date
+            reports.loadSelection()
+            route = .performance
+        }
+    }
+
+    func quickChangeTaskStatus(taskId: String, to target: TaskStatus) {
+        guard !worklogHasMarkedText, let environment else { return }
+        let today = environment.calendar.workDate(of: environment.options.clock.now())
+        do {
+            guard let current = try environment.tasks.currentStatus(taskId: taskId) else {
+                notice = "대상 업무의 상태를 확인하지 못했습니다."
+                return
+            }
+            guard current != target else { return }
+            if target == .completed {
+                let check = try environment.tasks.completeTask(taskId: taskId, workDate: today, confirmRemaining: false)
+                guard check.completed else {
+                    openTask(taskId)
+                    if selectedTaskId == taskId, taskDetail?.detail?.task.id == taskId {
+                        taskDetail?.workDate = today
+                        taskDetail?.complete(confirmRemaining: false)
+                    } else {
+                        notice = "남은 체크리스트·프로젝트 확인이 필요합니다. 업무 상세에서 완료해 주세요."
+                    }
+                    return
+                }
+            } else {
+                let candidates: [DomainEventKind] = [.started, .resumed, .reopened,
+                                                     .paused, .completed, .cancelled, .replanned]
+                guard let eventKind = candidates.first(where: { kind in
+                    if case let .success(result) = StatusRules.apply(scopeType: .task, from: current,
+                                                                     kind: kind, toStatus: target) {
+                        return result == target
+                    }
+                    return false
+                }) else {
+                    notice = "현재 상태에서 ‘\(target.koreanLabel)’ 상태로 변경할 수 없습니다."
+                    return
+                }
+                try environment.tasks.changeTaskStatus(taskId: taskId, kind: eventKind, workDate: today)
+            }
+            refresh()
+            notice = "업무 상태를 ‘\(target.koreanLabel)’으로 변경했습니다."
+        } catch {
+            notice = (error as? WorkLogError)?.localizedDescription ?? "업무 상태를 변경하지 못했습니다."
+        }
+    }
+
+    func showCapture(defaultDate: WorkDate? = nil, beginSession: Bool = true) {
         guard let captureSession, let secrets, let environment else { return }
         if capturePanel == nil {
             capturePanel = CapturePanelController(session: captureSession, secrets: secrets, calendar: environment.calendar,
-                onSaved: { [weak self] in self?.refresh() })
+                onSaved: { [weak self] in
+                    self?.refresh()
+                    self?.notice = "기록을 저장했습니다."
+                })
         }
-        capturePanel?.show()
+        capturePanel?.show(defaultDate: defaultDate, beginSession: beginSession)
+    }
+
+    func showTaskActivityCapture(taskId: String, defaultDate: WorkDate? = nil) {
+        guard let captureSession else { return }
+        let prepared = captureSession.prepareTaskActivity(taskId: taskId, defaultDate: defaultDate)
+        showCapture(beginSession: false)
+        if !prepared {
+            notice = "작성 중인 업무 초안이 있어 유지했습니다. 빠른 입력에서 새 초안을 시작하거나 이어서 저장하세요."
+        }
     }
 
     var newItemTitle: String {

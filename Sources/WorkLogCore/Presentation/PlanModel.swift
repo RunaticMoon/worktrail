@@ -42,6 +42,14 @@ import Observation
         guard candidates.contains(where: { $0.id == id }) else { return }
         if selected { checkedIds.insert(id) } else { checkedIds.remove(id) }
     }
+    /// 후보가 모두 선택되었는지. 후보가 없으면 false.
+    public var allCandidatesChecked: Bool {
+        !candidates.isEmpty && candidates.allSatisfy { checkedIds.contains($0.id) }
+    }
+    /// 현재 후보를 모두 선택한다. 후보가 없으면 아무것도 바꾸지 않는다.
+    public func checkAllCandidates() { checkedIds = Set(candidates.map(\.id)) }
+    /// 선택한 후보를 모두 해제한다.
+    public func clearCheckedCandidates() { checkedIds = [] }
     public func confirmChecked() {
         let selected = candidates.filter { checkedIds.contains($0.id) }.map(\.id)
         guard !selected.isEmpty else { return }

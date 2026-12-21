@@ -20,6 +20,8 @@ import WorkLogCore
         center.delegate = self
     }
 
+    func dismissError() { errorMessage = nil }
+
     func refresh(environment: AppEnvironment) async {
         guard !isRefreshing else { needsRefresh = true; return }
         isRefreshing = true

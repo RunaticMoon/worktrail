@@ -37,7 +37,7 @@ struct QuizCard: View {
                 }
             }
             if let question = model.currentQuestion {
-                Text("\(model.remainingCount)개 남음").font(.callout).accessibilityLabel("성과 질문 \(model.remainingCount)개 남음")
+                Text(progressLabel).font(.callout).accessibilityLabel("성과 질문 \(model.remainingCount)개 남음")
                 questionCard(question)
                 HStack(spacing: 8) {
                     Button("이전 질문") { model.showPrevious() }.disabled(!hasPrevious(question))
@@ -62,6 +62,19 @@ struct QuizCard: View {
             }
         }.onChange(of: reportDate) { _, _ in model.reset(); retryAction = .generate }
     }
+    /// "2 / 5 · 남음 3개" — current question position and remaining questions.
+    private var progressLabel: String {
+        let total = model.questions.count
+        guard total > 0 else { return "남음 \(model.remainingCount)개" }
+        let position: Int
+        if let current = model.currentQuestion,
+           let index = model.questions.firstIndex(where: { $0.id == current.id }) {
+            position = index + 1
+        } else {
+            position = min(model.currentIndex + 1, total)
+        }
+        return "\(position) / \(total) · 남음 \(model.remainingCount)개"
+    }
     private func questionCard(_ question: QuizQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(question.question).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
@@ -76,9 +89,13 @@ struct QuizCard: View {
         }.padding(.vertical, 4)
     }
     @ViewBuilder private func actions(_ question: QuizQuestion) -> some View {
-        Button("답변 기록") { record(question.id, outcome: .answered) }
+        Button("답변 기록") {
+            guard !worklogHasMarkedText else { return }
+            record(question.id, outcome: .answered)
+        }
+            .keyboardShortcut(.return, modifiers: .command)
             .disabled((model.answers[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .worklogHelp("답변을 성과 보충 근거로 기록")
+            .worklogHelp("답변을 성과 보충 근거로 기록", keys: "⌘Return")
         Button("결과 없음") { record(question.id, outcome: .noResult) }.worklogHelp("확인한 결과 없음으로 기록")
         Button("나중에") { record(question.id, outcome: .later) }.worklogHelp("나중에 답변하기로 기록")
         Button("제외") { record(question.id, outcome: .excluded) }.worklogHelp("이 질문 제외로 기록")
