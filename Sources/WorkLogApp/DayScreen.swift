@@ -288,8 +288,8 @@ import WorkLogCore
             Text(title).monospacedDigit()
         } icon: {
             Image(systemName: systemImage)
-                .foregroundStyle(isActive ? WorkLogTheme.text
-                    : (contrast == .increased ? WorkLogTheme.text : tone.color))
+                .foregroundStyle(isActive ? AnyShapeStyle(.primary)
+                    : AnyShapeStyle(contrast == .increased ? WorkLogTheme.text : tone.color))
                 .accessibilityHidden(true)
         }
         .fixedSize()
@@ -403,14 +403,18 @@ import WorkLogCore
                             lastOpened["timeline"] = entry.id
                             onTask(id)
                         } label: { Text(entry.title).font(.body.weight(.medium)).multilineTextAlignment(.leading) }
-                        .buttonStyle(.plain).focusable(false).accessibilityHint("업무 상세 열기")
+                        .buttonStyle(.plain).focusable(false)
+                        .accessibilityLabel("\(label(entry)), \(entry.title)")
+                        .accessibilityHint("업무 상세 열기")
                     } else if [TimelineEntryKind.memo, .github, .jira].contains(entry.kind), entry.id.hasPrefix("memo:") {
                         Button {
                             selectRow(entry.id, region: "timeline")
                             lastOpened["timeline"] = entry.id
                             onMemo(String(entry.id.dropFirst(5)))
                         } label: { Text(entry.title).font(.body.weight(.medium)).multilineTextAlignment(.leading) }
-                        .buttonStyle(.plain).focusable(false).accessibilityHint("메모 상세 열기")
+                        .buttonStyle(.plain).focusable(false)
+                        .accessibilityLabel("\(label(entry)), \(entry.title)")
+                        .accessibilityHint("메모 상세 열기")
                     } else { Text(entry.title).font(.body.weight(.medium)) }
                     if let detail = entry.detail, detail != entry.title, !detail.isEmpty {
                         Text(detail).font(.body).foregroundStyle(WorkLogTheme.muted).textSelection(.enabled)
@@ -495,17 +499,102 @@ import WorkLogCore
         .accessibilityIdentifier("day.source.\(record.source.rawValue).\(record.id)")
     }
 
+    private var taskColumnHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                taskColumnTitle
+                Spacer(minLength: 12)
+                taskColumnFilterControls
+                heldToggle
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                taskColumnTitle
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { taskColumnFilterControls; heldToggle }
+                    VStack(alignment: .leading, spacing: 6) { taskColumnFilterControls; heldToggle }
+                }
+            }
+        }
+    }
+
+    private var taskColumnTitle: some View {
+        HStack(spacing: 6) {
+            Text("선택한 날짜의 업무 상태").font(.callout).foregroundStyle(WorkLogTheme.muted)
+            if taskFilter != .all {
+                Text("· \(taskFilterTitle)").font(.callout).foregroundStyle(WorkLogTheme.text).lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder private var taskColumnFilterControls: some View {
+        if taskFilter != .all {
+            Button("전체 보기") { taskFilter = .all }
+                .controlSize(.small)
+                .worklogHelp("업무 상태 필터 해제")
+        }
+    }
+
+    private var taskFilterTitle: String {
+        switch taskFilter {
+        case .all: return ""
+        case .inProgress: return "진행 중"
+        case .completedOnDay: return "이날 완료"
+        case .overdue: return "마감 지남"
+        case .held: return "보류"
+        }
+    }
+
+    private func isTaskOverdue(_ row: DayTaskRow, due: WorkDate, in box: DayBox) -> Bool {
+        due < box.date && row.status != .completed && row.status != .cancelled
+    }
+
+    private func taskRowAccessibilityLabel(_ row: DayTaskRow, in box: DayBox) -> String {
+        var parts: [String] = [row.title, row.status.koreanLabel]
+        if !row.projectIds.isEmpty { parts.append(projectSummary(row.projectIds)) }
+        if row.startedOnDay { parts.append("이날 시작") }
+        if row.completedOnDay { parts.append("이날 완료") }
+        if row.hasActivityOnDay {
+            parts.append(box.isToday ? "오늘 기록 있음" : "이날 기록 있음")
+        } else if row.status == .inProgress && !row.startedOnDay {
+            parts.append("기록 없음")
+        }
+        if let due = row.dueOn {
+            let dateText = KoreanDateLabel.monthDayWeekday(due, calendar: calendar)
+            parts.append(isTaskOverdue(row, due: due, in: box) ? "마감 지남, \(dateText)" : "마감 \(dateText)")
+        }
+        return parts.joined(separator: ", ")
+    }
+
     private func taskColumn(_ box: DayBox) -> some View {
         let tasks = filteredTasks(in: box)
+        let hiddenHeldCount = model.includeHeldAndCancelled ? 0 : (model.summary?.heldCount ?? 0)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("선택한 날짜의 업무 상태").font(.callout).foregroundStyle(WorkLogTheme.muted); Spacer(); heldToggle }.padding(.bottom, 8)
+            taskColumnHeader.padding(.bottom, 8)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if tasks.isEmpty {
-                            StateView(kind: .empty, title: "표시할 업무가 없습니다", detail: "예정·진행 중인 업무와 이날 활동한 업무를 모아 보여드립니다.",
-                                      actionTitle: "기록 추가 ⌘N", action: triggerCapture)
+                            if taskFilter != .all {
+                                if taskFilter == .overdue && hiddenHeldCount > 0 {
+                                    StateView(kind: .noResults, title: "보류 업무에 마감 지난 항목이 있습니다",
+                                              detail: "‘보류·취소 포함’을 켜거나 필터를 해제하면 확인할 수 있습니다.",
+                                              actionTitle: "보류·취소 포함 보기",
+                                              action: { model.includeHeldAndCancelled = true })
+                                } else {
+                                    StateView(kind: .noResults, title: "선택한 조건의 업무가 없습니다",
+                                              detail: "다른 상태를 고르거나 전체 업무를 확인하세요.",
+                                              actionTitle: "필터 초기화", action: { taskFilter = .all })
+                                }
+                            } else if hiddenHeldCount > 0 {
+                                StateView(kind: .empty, title: "표시할 업무가 없습니다",
+                                          detail: "보류 중인 업무 \(hiddenHeldCount)개가 숨겨져 있습니다.",
+                                          actionTitle: "보류·취소 포함 보기",
+                                          action: { model.includeHeldAndCancelled = true })
+                            } else {
+                                StateView(kind: .empty, title: "표시할 업무가 없습니다", detail: "예정·진행 중인 업무와 이날 활동한 업무를 모아 보여드립니다.",
+                                          actionTitle: "기록 추가 ⌘N", action: triggerCapture)
+                            }
                         }
                         ForEach(tasks) { row in
                             HStack(alignment: .center, spacing: 4) {
@@ -525,7 +614,20 @@ import WorkLogCore
                                             HStack(spacing: 12) {
                                                 if row.startedOnDay { Text("이날 시작") }
                                                 if row.completedOnDay { Text("이날 완료") }
-                                                if let due = row.dueOn { Text("마감 \(KoreanDateLabel.monthDayWeekday(due, calendar: calendar))") }
+                                                if row.hasActivityOnDay {
+                                                    Text(box.isToday ? "오늘 기록 있음" : "이날 기록 있음")
+                                                } else if row.status == .inProgress && !row.startedOnDay {
+                                                    Text("기록 없음")
+                                                }
+                                                if let due = row.dueOn {
+                                                    let dueText = KoreanDateLabel.monthDayWeekday(due, calendar: calendar)
+                                                    if isTaskOverdue(row, due: due, in: box) {
+                                                        Label("마감 지남 · \(dueText)", systemImage: "exclamationmark.triangle")
+                                                            .foregroundStyle(contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color)
+                                                    } else {
+                                                        Text("마감 \(dueText)")
+                                                    }
+                                                }
                                             }.font(.callout).foregroundStyle(WorkLogTheme.muted)
                                         }.frame(maxWidth: .infinity, alignment: .leading)
                                         Label {
@@ -542,6 +644,7 @@ import WorkLogCore
                                 }.buttonStyle(WorkLogSourceRowStyle(isSelected: selectedRows["tasks"] == row.id,
                                     isFocused: focusedRegion == "tasks" && selectedRows["tasks"] == row.id))
                                     .focusable(false)
+                                    .accessibilityLabel(taskRowAccessibilityLabel(row, in: box))
                                     .accessibilityHint("Return으로 업무 상세 열기")
                                     .accessibilityAddTraits(selectedRows["tasks"] == row.id ? .isSelected : [])
                                     .contextMenu {
