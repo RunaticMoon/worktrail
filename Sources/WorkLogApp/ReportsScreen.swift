@@ -256,7 +256,7 @@ private struct ReportWorkspace: View {
             SectionDisclosure(title: "성과 보충 질문",
                               summary: quiz.remainingCount > 0 ? "선택 사항 · \(quiz.remainingCount)개 남음" : "선택 사항",
                               isExpanded: $quizExpanded) {
-                QuizCard(model: quiz, reportDate: model.reportDate)
+                QuizCard(model: quiz, reportDate: model.reportDate, calendar: calendar, onOpenSettings: onManageTemplates)
                     .padding(.top, 12)
             }
             .accessibilityIdentifier("reports-quiz-disclosure")
@@ -983,15 +983,7 @@ private struct ReportWorkspace: View {
         switch state { case .draft: return "초안"; case .edited: return "수정본"; case .confirmed: return "확정본"; case .superseded: return "이전 버전" }
     }
     private func aiJobStatusTitle(_ status: AIJobStatus) -> String {
-        switch status {
-        case .queued: return "대기 중"
-        case .running: return "실행 중"
-        case .succeeded: return "완료"
-        case .failed: return "실패"
-        case .blockedAuth: return "인증 필요"
-        case .blockedPolicy: return "정책 제한"
-        case .cancelled: return "취소됨"
-        }
+        QuizModel.jobStatusLabel(status)
     }
     private func periodTitle(_ type: PeriodType) -> String {
         switch type { case .daily: return "일간"; case .weekly: return "주간"; case .monthly: return "월간"; case .quarterly: return "분기"; case .yearly: return "평가 기간" }
