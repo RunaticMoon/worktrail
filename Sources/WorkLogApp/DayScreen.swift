@@ -499,16 +499,16 @@ import WorkLogCore
         .accessibilityIdentifier("day.source.\(record.source.rawValue).\(record.id)")
     }
 
-    private var taskColumnHeader: some View {
+    private func taskColumnHeader(_ box: DayBox) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                taskColumnTitle
+                taskColumnTitle(box)
                 Spacer(minLength: 12)
                 taskColumnFilterControls
                 heldToggle
             }
             VStack(alignment: .leading, spacing: 8) {
-                taskColumnTitle
+                taskColumnTitle(box)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { taskColumnFilterControls; heldToggle }
                     VStack(alignment: .leading, spacing: 6) { taskColumnFilterControls; heldToggle }
@@ -517,11 +517,11 @@ import WorkLogCore
         }
     }
 
-    private var taskColumnTitle: some View {
+    private func taskColumnTitle(_ box: DayBox) -> some View {
         HStack(spacing: 6) {
             Text("선택한 날짜의 업무 상태").font(.callout).foregroundStyle(WorkLogTheme.muted)
             if taskFilter != .all {
-                Text("· \(taskFilterTitle)").font(.callout).foregroundStyle(WorkLogTheme.text).lineLimit(1)
+                Text("· \(taskFilterTitle(in: box))").font(.callout).foregroundStyle(WorkLogTheme.text).lineLimit(1)
             }
         }
     }
@@ -534,11 +534,11 @@ import WorkLogCore
         }
     }
 
-    private var taskFilterTitle: String {
+    private func taskFilterTitle(in box: DayBox) -> String {
         switch taskFilter {
         case .all: return ""
         case .inProgress: return "진행 중"
-        case .completedOnDay: return "이날 완료"
+        case .completedOnDay: return box.isToday ? "오늘 완료" : "이날 완료"
         case .overdue: return "마감 지남"
         case .held: return "보류"
         }
@@ -569,16 +569,21 @@ import WorkLogCore
         let tasks = filteredTasks(in: box)
         let hiddenHeldCount = model.includeHeldAndCancelled ? 0 : (model.summary?.heldCount ?? 0)
         return VStack(alignment: .leading, spacing: 0) {
-            taskColumnHeader.padding(.bottom, 8)
+            taskColumnHeader(box).padding(.bottom, 8)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if tasks.isEmpty {
                             if taskFilter != .all {
-                                if taskFilter == .overdue && hiddenHeldCount > 0 {
+                                if taskFilter == .overdue && hiddenHeldCount > 0 && (model.summary?.overdueCount ?? 0) > 0 {
                                     StateView(kind: .noResults, title: "보류 업무에 마감 지난 항목이 있습니다",
                                               detail: "‘보류·취소 포함’을 켜거나 필터를 해제하면 확인할 수 있습니다.",
+                                              actionTitle: "보류·취소 포함 보기",
+                                              action: { model.includeHeldAndCancelled = true })
+                                } else if taskFilter == .held && hiddenHeldCount > 0 {
+                                    StateView(kind: .noResults, title: "보류 중인 업무 \(hiddenHeldCount)개가 숨겨져 있습니다",
+                                              detail: "‘보류·취소 포함’을 켜면 보류 업무를 볼 수 있습니다.",
                                               actionTitle: "보류·취소 포함 보기",
                                               action: { model.includeHeldAndCancelled = true })
                                 } else {
