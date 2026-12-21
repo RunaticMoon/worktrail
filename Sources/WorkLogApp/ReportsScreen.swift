@@ -609,7 +609,7 @@ private struct ReportWorkspace: View {
                     evaluationDisclosure
                 }
             }
-            if let report = model.report { ReportRangeLabel(title: "집계 기간", range: report.range) }
+            if let report = model.report { ReportRangeLabel(title: "집계 기간", range: report.range, calendar: calendar) }
         }
     }
     @ViewBuilder private var performanceSelection: some View {
@@ -641,15 +641,19 @@ private struct ReportWorkspace: View {
                 .worklogHelp("다음 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘]")
                 .disabled(selectionLocked || isPreparingScreen)
                 if model.periodType == .daily {
+                    let yesterday = calendar.adding(days: -1, to: model.today)
                     Button("어제") { selectPerformanceYesterday() }
-                        .disabled(selectionLocked || isPreparingScreen)
+                        .disabled(selectionLocked || isPreparingScreen || model.performanceDate == yesterday)
                         .worklogHelp("어제 하루 성과자료 보기")
                     Button("오늘") { selectPerformanceToday() }
                         .disabled(selectionLocked || isPreparingScreen || model.performanceDate == model.today)
                         .worklogHelp("오늘 하루 성과자료 보기")
                 } else {
+                    let periods = Periods(calendar: calendar)
+                    let isCurrentPeriod = periods.periodKey(model.periodType, containing: model.performanceDate)
+                        == periods.periodKey(model.periodType, containing: model.today)
                     Button("이번 기간") { selectPerformanceToday() }
-                        .disabled(selectionLocked || isPreparingScreen)
+                        .disabled(selectionLocked || isPreparingScreen || isCurrentPeriod)
                         .worklogHelp("오늘이 속한 \(periodTitle(model.periodType)) 기간 보기")
                 }
             }
@@ -707,7 +711,7 @@ private struct ReportWorkspace: View {
             WorkDatePicker(title: "평가 종료일 (포함)", value: $model.evaluationEnd, calendar: calendar)
             Button("기간 제안 확인") { retryAction = .propose; model.proposeEvaluation() }
             if let proposal = model.proposal {
-                ReportRangeLabel(title: "제안 기간", range: proposal.range)
+                ReportRangeLabel(title: "제안 기간", range: proposal.range, calendar: calendar)
                 ForEach(proposal.warnings, id: \.self) { InlineNotice(message: $0) }
                 Button("이 기간 저장") {
                     retryAction = .createEvaluation
@@ -825,9 +829,15 @@ private struct ReportWorkspace: View {
 struct ReportRangeLabel: View {
     let title: String
     let range: DateRange
+    var calendar: WorkCalendar = WorkCalendar()
     var body: some View {
-        Text("\(title): \(range.start.iso)부터 \(range.endExclusive.iso) 전까지")
+        let last = calendar.adding(days: -1, to: range.endExclusive)
+        let formatted = last <= range.start
+            ? KoreanDateLabel.monthDayWeekday(range.start, calendar: calendar, includeYear: true)
+            : KoreanDateLabel.range(range, calendar: calendar, includeYear: true)
+        Text("\(title): \(formatted)")
             .font(.callout).foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("\(title) \(formatted)")
     }
 }
 #endif
