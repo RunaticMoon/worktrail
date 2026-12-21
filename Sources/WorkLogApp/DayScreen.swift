@@ -4,6 +4,10 @@ import SwiftUI
 import WorkLogCore
 
 @MainActor struct DayScreen: View {
+    private enum DayTaskFilter: String, CaseIterable {
+        case all, inProgress, completedOnDay, overdue, held
+    }
+
     @Environment(\.worklogContentAutofocus) private var contentAutofocus
     @Bindable var model: DayViewModel
     let calendar: WorkCalendar
@@ -19,6 +23,7 @@ import WorkLogCore
     @SceneStorage("worklog.day.region") private var selectedRegion = "timeline"
     @State private var lastOpened: [String: String] = [:]
     @State private var showsSummary = false
+    @State private var taskFilter: DayTaskFilter = .all
     @State private var timelineScrollID: String?
     @State private var taskScrollID: String?
     @State private var memoScrollID: String?
@@ -41,6 +46,9 @@ import WorkLogCore
                 if box.isPast {
                     Label("당시 상태 · \(KoreanDateLabel.monthDayWeekday(box.date, calendar: calendar)) 종료 기준", systemImage: "clock.arrow.circlepath")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                }
+                if model.summary != nil || model.weekSummary != nil {
+                    daySummaryStrip(box)
                 }
                 if let summary = model.aiSummary { aiSummaryDisclosure(summary) }
                     SegmentedFilterBar(title: "표시 영역", selection: $selectedRegion, items: [
@@ -92,12 +100,14 @@ import WorkLogCore
         .onChange(of: model.selectedDate) { _, _ in
             lastOpened = [:]; selectedRows = [:]
             showsSummary = false
+            taskFilter = .all
             timelineScrollID = nil; taskScrollID = nil; memoScrollID = nil
             githubScrollID = nil; jiraScrollID = nil
             model.load()
             ensureSelection(in: selectedRegion)
         }
         .onChange(of: model.includeHeldAndCancelled) { _, _ in model.load() }
+        .onChange(of: taskFilter) { _, _ in ensureSelection(in: "tasks") }
         .onChange(of: model.box) { _, _ in
             for region in regions { ensureSelection(in: region) }
         }
@@ -183,7 +193,14 @@ import WorkLogCore
                           summary: summary.state == .confirmed ? "확정" : "초안",
                           isExpanded: $showsSummary) {
             VStack(alignment: .leading, spacing: 8) {
-                StatusBadge(label: summary.state == .confirmed ? "확정" : "초안", systemImage: "doc.text", tone: .neutral)
+                HStack(spacing: 8) {
+                    StatusBadge(label: summary.state == .confirmed ? "확정" : "초안", systemImage: "doc.text", tone: .neutral)
+                    if let onOpenDailyPerformance {
+                        Button("성과자료에서 열기") { onOpenDailyPerformance(model.selectedDate) }
+                            .controlSize(.small)
+                            .worklogHelp("이날 일간 성과자료 편집 화면에서 열기")
+                    }
+                }
                 HStack {
                     Text(summary.createdAt, style: .date)
                     Text(summary.createdAt, style: .time)
@@ -192,6 +209,141 @@ import WorkLogCore
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// Applies the selected summary chip to the task column without changing the loaded day box.
+    private func filteredTasks(in box: DayBox) -> [DayTaskRow] {
+        switch taskFilter {
+        case .all: return box.tasks
+        case .inProgress: return box.tasks.filter { $0.status == .inProgress }
+        case .completedOnDay: return box.tasks.filter { $0.completedOnDay }
+        case .overdue:
+            return box.tasks.filter {
+                guard let due = $0.dueOn else { return false }
+                return due < box.date && $0.status != .completed && $0.status != .cancelled
+            }
+        case .held: return box.tasks.filter { $0.status == .onHold }
+        }
+    }
+
+    private func reportStateLabel(_ state: ReportVersionState) -> String {
+        switch state {
+        case .draft: return "초안"
+        case .edited: return "수정본"
+        case .confirmed: return "확정본"
+        case .superseded: return "이전 버전"
+        }
+    }
+
+    /// Compact deterministic daily/weekly summary above the AI summary. Buttons use system styles
+    /// so macOS owns control chrome; only icon tints follow the status tone.
+    @ViewBuilder private func daySummaryStrip(_ box: DayBox) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                dailySummaryChips(box)
+                Spacer(minLength: 0)
+                weeklySummaryAndLinks
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                dailySummaryChips(box)
+                weeklySummaryAndLinks
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("day.summary.strip")
+    }
+
+    @ViewBuilder private func dailySummaryChips(_ box: DayBox) -> some View {
+        if let summary = model.summary {
+            HStack(spacing: 8) {
+                summaryChip(
+                    title: "\(box.isToday ? "오늘 완료" : "이날 완료") \(summary.completedOnDayCount)",
+                    systemImage: "checkmark.circle", tone: .success, filter: .completedOnDay,
+                    help: "이날 완료한 업무만 업무 상태에서 보기 · 다시 누르면 전체")
+                summaryChip(
+                    title: "진행 중 \(summary.inProgressCount)",
+                    systemImage: "arrow.triangle.2.circlepath", tone: .info, filter: .inProgress,
+                    help: "진행 중인 업무만 업무 상태에서 보기 · 다시 누르면 전체")
+                if summary.overdueCount > 0 {
+                    summaryChip(
+                        title: "마감 지남 \(summary.overdueCount)",
+                        systemImage: "exclamationmark.triangle", tone: .warning, filter: .overdue,
+                        help: "마감이 지난 업무만 업무 상태에서 보기 · 다시 누르면 전체")
+                }
+                if summary.heldCount > 0 {
+                    summaryChip(
+                        title: "보류 \(summary.heldCount)",
+                        systemImage: "pause.circle", tone: .warning, filter: .held,
+                        help: "보류 중인 업무만 업무 상태에서 보기 · 보류·취소 포함을 켜고 다시 누르면 전체")
+                }
+            }
+        }
+    }
+
+    private func summaryChip(title: String, systemImage: String, tone: StatusTone,
+                             filter: DayTaskFilter, help: String) -> some View {
+        let isActive = selectedRegion == "tasks" && taskFilter == filter
+        let label = Label {
+            Text(title).monospacedDigit()
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(isActive ? WorkLogTheme.text
+                    : (contrast == .increased ? WorkLogTheme.text : tone.color))
+                .accessibilityHidden(true)
+        }
+        .fixedSize()
+        return Group {
+            if isActive {
+                Button(action: { activateTaskFilter(filter) }) { label }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(action: { activateTaskFilter(filter) }) { label }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .controlSize(.small)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .worklogHelp(help, keys: isActive ? "다시 누르면 전체" : nil)
+    }
+
+    private func activateTaskFilter(_ filter: DayTaskFilter) {
+        selectedRegion = "tasks"
+        if taskFilter == filter {
+            taskFilter = .all
+        } else {
+            taskFilter = filter
+            if filter == .held { model.includeHeldAndCancelled = true }
+        }
+    }
+
+    @ViewBuilder private var weeklySummaryAndLinks: some View {
+        if let week = model.weekSummary {
+            HStack(spacing: 8) {
+                Text(weeklySummaryText(week))
+                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                if let onOpenWeeklyReport {
+                    Button("주간보고") { onOpenWeeklyReport(model.selectedDate) }
+                        .controlSize(.small)
+                        .worklogHelp("이 주의 주간보고 열기")
+                        .accessibilityLabel("주간보고 열기")
+                }
+                if let onOpenDailyPerformance {
+                    Button("일간 성과") { onOpenDailyPerformance(model.selectedDate) }
+                        .controlSize(.small)
+                        .worklogHelp("이날 일간 성과자료 열기")
+                        .accessibilityLabel("일간 성과자료 열기")
+                }
+            }
+        }
+    }
+
+    private func weeklySummaryText(_ week: DayWeekSummary) -> String {
+        let base = "이번 주 · 완료 \(week.completedTaskCount) · 기록 \(week.activityCount + week.memoCount)"
+        guard let state = week.weeklyReportState else { return base }
+        return "\(base) · 주간보고 \(reportStateLabel(state))"
     }
 
     private func timeline(_ box: DayBox) -> some View {
@@ -344,17 +496,18 @@ import WorkLogCore
     }
 
     private func taskColumn(_ box: DayBox) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let tasks = filteredTasks(in: box)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack { Text("선택한 날짜의 업무 상태").font(.callout).foregroundStyle(WorkLogTheme.muted); Spacer(); heldToggle }.padding(.bottom, 8)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if box.tasks.isEmpty {
+                        if tasks.isEmpty {
                             StateView(kind: .empty, title: "표시할 업무가 없습니다", detail: "예정·진행 중인 업무와 이날 활동한 업무를 모아 보여드립니다.",
                                       actionTitle: "기록 추가 ⌘N", action: triggerCapture)
                         }
-                        ForEach(box.tasks) { row in
+                        ForEach(tasks) { row in
                             HStack(alignment: .center, spacing: 4) {
                                 Button {
                                     selectRow(row.id, region: "tasks")
@@ -474,7 +627,7 @@ import WorkLogCore
     private func rowIDs(in region: String) -> [String] {
         guard let box = model.box else { return [] }
         switch region {
-        case "tasks": return box.tasks.map(\.id)
+        case "tasks": return filteredTasks(in: box).map(\.id)
         case "memos": return box.memos.map(\.id)
         case "github": return sourceActivities(in: box, source: .github).map(\.id)
         case "jira": return sourceActivities(in: box, source: .jira).map(\.id)
