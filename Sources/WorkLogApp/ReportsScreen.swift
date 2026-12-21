@@ -256,7 +256,7 @@ private struct ReportWorkspace: View {
             SectionDisclosure(title: "성과 보충 질문",
                               summary: quiz.remainingCount > 0 ? "선택 사항 · \(quiz.remainingCount)개 남음" : "선택 사항",
                               isExpanded: $quizExpanded) {
-                QuizCard(model: quiz, reportDate: model.reportDate)
+                QuizCard(model: quiz, reportDate: model.reportDate, calendar: calendar, onOpenSettings: onManageTemplates)
                     .padding(.top, 12)
             }
             .accessibilityIdentifier("reports-quiz-disclosure")

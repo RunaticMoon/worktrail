@@ -6,6 +6,8 @@ import WorkLogCore
 struct QuizCard: View {
     @Bindable var model: QuizModel
     let reportDate: WorkDate
+    var calendar: WorkCalendar = WorkCalendar()
+    var onOpenSettings: (() -> Void)? = nil
     @State private var retryAction: RetryAction = .generate
     private enum RetryAction { case generate, record(String, SupplementOutcome) }
     var body: some View {
@@ -18,8 +20,25 @@ struct QuizCard: View {
                 .disabled(!model.canGenerate || model.remainingCount > 0)
                 .worklogHelp("기록에서 보충할 성과 질문 생성 · 남은 질문 처리 후 다시 생성 가능")
             if !model.isAvailable {
-                Text("AI 연결 후 질문을 생성할 수 있습니다.")
-                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text("AI에 연결되어 있지 않습니다 · 연결 후 질문을 생성할 수 있습니다.")
+                            .font(.callout).foregroundStyle(WorkLogTheme.muted).fixedSize()
+                        if let onOpenSettings {
+                            Button("설정에서 연결", action: onOpenSettings)
+                                .worklogHelp("설정에서 AI 연결 구성하기")
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("AI에 연결되어 있지 않습니다 · 연결 후 질문을 생성할 수 있습니다.")
+                            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let onOpenSettings {
+                            Button("설정에서 연결", action: onOpenSettings)
+                                .worklogHelp("설정에서 AI 연결 구성하기")
+                        }
+                    }
+                }
             }
             if model.isGenerating {
                 HStack(spacing: 8) {
@@ -51,7 +70,7 @@ struct QuizCard: View {
                     ForEach(model.questions) { question in
                         if let outcome = model.recorded[question.id] {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(question.question)
+                                Text(question.question).fixedSize(horizontal: false, vertical: true)
                                 Label(outcomeTitle(outcome), systemImage: "checkmark.circle").font(.callout)
                             }.padding(.vertical, 4)
                         }
@@ -78,8 +97,8 @@ struct QuizCard: View {
     private func questionCard(_ question: QuizQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(question.question).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-            if let context = question.context { Text(context).font(.callout).foregroundStyle(WorkLogTheme.muted) }
-            ReportRangeLabel(title: "설명 대상 기간", range: question.applies)
+            if let context = question.context { Text(context).font(.callout).foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true) }
+            ReportRangeLabel(title: "설명 대상 기간", range: question.applies, calendar: calendar)
             TextField("답변", text: Binding(get: { model.answers[question.id] ?? "" }, set: { model.answers[question.id] = $0 }), axis: .vertical)
                 .lineLimit(2...6).textFieldStyle(.roundedBorder).accessibilityLabel("\(question.question) 답변")
             ViewThatFits(in: .horizontal) {
