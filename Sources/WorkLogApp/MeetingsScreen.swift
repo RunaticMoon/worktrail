@@ -4,6 +4,10 @@ import AppKit
 import UniformTypeIdentifiers
 import WorkLogCore
 
+extension MeetingEditorTab {
+    var shortcutKey: KeyEquivalent { KeyEquivalent(shortcutCharacter) }
+}
+
 struct MeetingsScreen: View {
     @Bindable var model: MeetingsModel
     @State private var showingMemoPicker = false
@@ -14,19 +18,8 @@ struct MeetingsScreen: View {
 
     var body: some View {
         HSplitView {
-            library.frame(minWidth: 210, idealWidth: 250, maxWidth: 340)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let message = model.message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
-                    if let meeting = model.selected { editor(meeting) }
-                    else if let url = model.recorder.recordingURL {
-                        Text("복구할 녹음이 있지만 연결된 회의록을 찾지 못했습니다.")
-                        Button("녹음 내보내기…") { exportAudio(url) }
-                        Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
-                    }
-                    else { ContentUnavailableView("회의록을 선택하세요", systemImage: "waveform", description: Text("새 회의를 만들고 녹음 또는 음성 파일을 전사하세요.")) }
-                }.padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
-            }.frame(minWidth: 380)
+            MeetingLibraryView(model: model).frame(minWidth: 230, idealWidth: 270, maxWidth: 360)
+            detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .toolbar {
             ToolbarItem { MeetingArchiveControls(model: model) }
@@ -59,147 +52,280 @@ struct MeetingsScreen: View {
         .onDisappear { model.leaveScreen() }
     }
 
-    private var library: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("회의록 검색", text: $model.query).textFieldStyle(.roundedBorder)
-            Picker("회의록 보관함", selection: $model.showingDeleted) {
-                Text("회의록").tag(false)
-                Text("휴지통").tag(true)
-            }.pickerStyle(.segmented)
-            DisclosureGroup("분류·기간·정렬") {
-                Picker("프로젝트", selection: $model.filterProjectID) {
-                    Text("모든 프로젝트").tag("")
-                    ForEach(model.projects) { Text($0.name + ($0.archivedAt == nil ? "" : " · 보관됨")).tag($0.id) }
-                }
-                Picker("태그", selection: $model.filterTagID) {
-                    Text("모든 태그").tag("")
-                    ForEach(model.tags) { Text($0.name).tag($0.id) }
-                }
-                Toggle("날짜 범위", isOn: Binding(get: { model.filterStart != nil }, set: {
-                    model.filterStart = $0 ? model.workDate : nil; model.filterEnd = $0 ? model.workDate : nil
-                }))
-                if let start = model.filterStart, let end = model.filterEnd {
-                    WorkDatePicker(title: "시작", value: Binding(get: { model.filterStart ?? start }, set: { model.filterStart = $0 }), calendar: model.calendar)
-                    WorkDatePicker(title: "종료", value: Binding(get: { model.filterEnd ?? end }, set: { model.filterEnd = $0 }), calendar: model.calendar)
-                }
-                Toggle("오래된 날짜부터", isOn: $model.oldestFirst)
-            }
-            List(selection: Binding<String?>(get: { model.selected?.id }, set: { if let id = $0 { model.select(id) } })) {
-                ForEach(model.visibleRows, id: \.id) { meeting in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(meeting.title).lineLimit(2)
-                        Text(meeting.workDate.iso).font(.caption).foregroundStyle(.secondary)
-                        if meeting.isSummaryStale { Text("원문 변경 · 요약 갱신 필요").font(.caption).foregroundStyle(.secondary) }
-                    }.tag(meeting.id)
-                }
-            }.listStyle(.inset)
-        }.padding(12)
-    }
+    // MARK: Detail
 
-    @ViewBuilder private func editor(_ meeting: Meeting) -> some View {
-        if meeting.deletedAt != nil {
-            Text(meeting.title).font(.title2)
-            Text("휴지통에 보관된 회의록입니다.").foregroundStyle(.secondary)
-            Button("회의록 복원") { model.restoreSelected() }
-            Text(meeting.transcript).textSelection(.enabled)
-            Text(meeting.notes).textSelection(.enabled)
-            MeetingRecordingLibraryView(model: model)
-            MeetingTranscriptVersionsView(model: model)
-            if let url = model.recorder.recordingURL {
-                Button("녹음 내보내기…") { exportAudio(url) }
-                Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
+    @ViewBuilder private var detail: some View {
+        if let meeting = model.selected, meeting.deletedAt == nil {
+            VStack(alignment: .leading, spacing: 0) {
+                header(meeting)
+                    .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+                tabBar.padding(.horizontal, 20).padding(.bottom, 10)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { tabContent(meeting) }
+                        .padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+                }
             }
         } else {
-            HStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    messageBanner
+                    if let meeting = model.selected { deletedEditor(meeting) }
+                    else if let url = model.recorder.recordingURL {
+                        Text("복구할 녹음이 있지만 연결된 회의록을 찾지 못했습니다.")
+                        HStack {
+                            Button("녹음 내보내기…") { exportAudio(url) }
+                            Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
+                        }
+                    } else {
+                        ContentUnavailableView {
+                            Label("회의록을 선택하세요", systemImage: "waveform")
+                        } description: {
+                            Text("새 회의를 만들고 녹음하거나 음성 파일을 가져와 Mac에서 전사하세요.")
+                        } actions: {
+                            Button("새 회의") { model.create() }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 320)
+                    }
+                }.padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    private func header(_ meeting: Meeting) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 TextField("회의 제목", text: $model.title).font(.title2).textFieldStyle(.roundedBorder)
                 WorkDatePicker(title: "회의 날짜", value: $model.workDate, calendar: model.calendar)
+                    .fixedSize()
             }.disabled(model.isSummarizing)
-            MeetingMetadataView(model: model)
-            MeetingAudioControlsView(model: model)
-            if model.audio.isCapturing || !model.audio.visible.isEmpty { MeetingLiveTranscriptView(audio: model.audio) }
-            legacyAudioControls
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    statusBadges(meeting)
+                    Spacer(minLength: 12)
+                    actions(meeting)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) { statusBadges(meeting) }
+                    HStack(spacing: 8) { actions(meeting) }
+                }
+            }
+            messageBanner
+        }
+    }
+
+    @ViewBuilder private func statusBadges(_ meeting: Meeting) -> some View {
+        let pending = model.hasEdits || model.hasSummaryEdits || model.hasMetadataEdits
+        if model.audio.isCapturing, model.audio.meetingID == meeting.id {
+            StatusBadge(label: "녹음 중 · \(MeetingTimeText.duration(model.audio.elapsed))", systemImage: "record.circle", tone: .danger)
+                .monospacedDigit()
+        }
+        if model.audio.isFinalizing, model.recordings.contains(where: { $0.id == model.audio.finalRecordingID }) {
+            StatusBadge(label: "정밀 전사 중", systemImage: "waveform.badge.magnifyingglass", tone: .info)
+        }
+        if model.isSummarizing { StatusBadge(label: "요약 중", systemImage: "sparkles", tone: .info) }
+        if meeting.localOnly {
+            StatusBadge(label: "로컬 전용", systemImage: "lock.shield", tone: .neutral)
+                .help("음성, 전사, 메모를 외부 AI로 보내지 않습니다.")
+        }
+        if meeting.isSummaryStale {
+            StatusBadge(label: "요약 갱신 필요", systemImage: "exclamationmark.triangle", tone: .warning)
+        }
+        StatusBadge(label: pending ? "저장 대기" : "저장됨", systemImage: pending ? "circle.dotted" : "checkmark.circle",
+                    tone: pending ? .warning : .success)
+    }
+
+    @ViewBuilder private func actions(_ meeting: Meeting) -> some View {
+        Button { _ = model.save() } label: { Label("저장", systemImage: "square.and.arrow.down") }
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(model.isSummarizing || (!model.hasEdits && !model.hasSummaryEdits && !model.hasMetadataEdits))
+            .help("저장 ⌘S · 입력을 멈추면 자동 저장합니다.")
+        if !meeting.localOnly {
+            Button {
+                model.editorTab = .summary
+                model.summarize()
+            } label: { Label(meeting.summary == nil ? "전사와 메모 요약" : "요약 다시 생성", systemImage: "sparkles") }
+                .disabled(model.isBusy || !model.canSummarize)
+                .help("활성 전사 텍스트·회의 메모·선택한 메모를 연결된 ChatGPT 계정으로 보내 요약 초안을 만듭니다. 음성 파일은 보내지 않습니다.")
+        }
+        Button { exportMeeting() } label: { Label("내보내기…", systemImage: "square.and.arrow.up") }
+            .disabled(model.isSummarizing)
+        Button(role: .destructive) { confirmingDelete = true } label: { Label("삭제", systemImage: "trash") }
+            .disabled(!model.canDeleteSelected)
+    }
+
+    @ViewBuilder private var messageBanner: some View {
+        if let message = model.message {
+            InlineNotice(message: message)
+                .overlay(alignment: .topTrailing) {
+                    Button { model.message = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless).padding(8)
+                        .accessibilityLabel("안내 닫기")
+                }
+        }
+    }
+
+    private var tabBar: some View {
+        SegmentedFilterBar(selection: $model.editorTab, items: MeetingEditorTab.allCases.map {
+            SegmentedFilterItem(value: $0, label: $0.title, systemImage: $0.systemImage,
+                                accessibilityIdentifier: "meeting.tab.\($0.rawValue)", shortcutHint: $0.shortcutHint)
+        }, reservesShortcutHintSpace: false)
+        .worklogHelp(MeetingEditorTab.allCases.map { "\($0.title) \($0.shortcutHint)" }.joined(separator: " · "))
+        .background {
+            // Keyboard-only switches; the visible tabs carry the labels for VoiceOver.
+            ForEach(MeetingEditorTab.allCases) { tab in
+                Button("") { model.editorTab = tab }
+                    .keyboardShortcut(tab.shortcutKey, modifiers: [.command, .option])
+                    .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder private func tabContent(_ meeting: Meeting) -> some View {
+        switch model.editorTab {
+        case .transcript: transcriptTab(meeting)
+        case .notes: notesTab(meeting)
+        case .summary: summaryTab(meeting)
+        case .details: MeetingMetadataView(model: model)
+        }
+    }
+
+    // MARK: Tabs
+
+    @ViewBuilder private func transcriptTab(_ meeting: Meeting) -> some View {
+        MeetingAudioControlsView(model: model)
+        if model.audio.isCapturing || !model.audio.visible.isEmpty { MeetingLiveTranscriptView(audio: model.audio) }
+        legacyAudioControls
+        if model.runs.isEmpty {
             GroupBox("회의 전사") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("현재 활성 전사본입니다. 직접 편집하면 수정본을 별도 버전으로 보존합니다. 다른 전사 결과는 아래에서 비교 후 선택하세요.")
+                    Text("녹음하거나 음성 파일을 가져오면 구간별 전사가 여기에 표시됩니다. 다른 곳에서 받은 전사문은 아래에 붙여 넣을 수 있습니다.")
                         .font(.caption).foregroundStyle(.secondary)
-                    TextEditor(text: $model.transcript).frame(minHeight: 160)
-                        .accessibilityLabel("회의 전사 원문")
-                        .disabled(model.isSummarizing)
+                    transcriptEditor
                 }.padding(6)
             }
-            GroupBox("직접 작성한 메모") {
-                TextEditor(text: $model.notes).frame(minHeight: 140).padding(6)
-                    .accessibilityLabel("회의 메모").disabled(model.isSummarizing)
-            }
-            if !model.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("메모에서 업무 연결 검토…") { model.reviewTask(text: model.notes, key: "notes:\(meeting.revision)") }
-            }
-            MeetingManualSummaryView(model: model)
-            DisclosureGroup("보관한 녹음과 전사 버전", isExpanded: $model.transcriptExpanded) {
-                MeetingRecordingLibraryView(model: model)
-                MeetingTranscriptVersionsView(model: model)
-            }
-            GroupBox("함께 요약할 기존 메모") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("선택한 일반 메모의 사본을 회의록에 보관합니다. 메모 원본은 변경하지 않습니다.")
+        } else {
+            MeetingTranscriptVersionsView(model: model)
+            DisclosureGroup("활성 전사 텍스트 직접 편집") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("요약과 내보내기에 쓰는 활성 전사본입니다. 직접 편집하면 수정본을 별도 버전으로 보존합니다.")
                         .font(.caption).foregroundStyle(.secondary)
-                    ForEach(meeting.memoSnapshots, id: \.memoID) { memo in
+                    transcriptEditor
+                }.padding(.top, 6)
+            }
+        }
+        if !model.recordings.isEmpty {
+            DisclosureGroup("보관한 녹음 \(model.recordings.count)개 · 정밀 처리와 원본 관리", isExpanded: $model.transcriptExpanded) {
+                MeetingRecordingLibraryView(model: model).padding(.top, 6)
+            }
+        }
+    }
+
+    private var transcriptEditor: some View {
+        TextEditor(text: $model.transcript).frame(minHeight: 160)
+            .accessibilityLabel("회의 전사 원문")
+            .disabled(model.isSummarizing)
+    }
+
+    @ViewBuilder private func notesTab(_ meeting: Meeting) -> some View {
+        GroupBox("직접 작성한 메모") {
+            VStack(alignment: .leading, spacing: 8) {
+                TextEditor(text: $model.notes).frame(minHeight: 220)
+                    .accessibilityLabel("회의 메모").disabled(model.isSummarizing)
+                if !model.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("메모에서 업무 연결 검토…") { model.reviewTask(text: model.notes, key: "notes:\(meeting.revision)") }
+                }
+            }.padding(6)
+        }
+        GroupBox("함께 요약할 기존 메모") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("선택한 일반 메모의 사본을 회의록에 보관합니다. 메모 원본은 변경하지 않습니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if meeting.memoSnapshots.isEmpty {
+                    Text("선택한 메모가 없습니다.").foregroundStyle(.secondary)
+                }
+                ForEach(meeting.memoSnapshots, id: \.memoID) { memo in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(KoreanDateLabel.monthDayWeekday(memo.workDate, calendar: model.calendar))
+                            .font(.caption).foregroundStyle(.secondary)
                         Text(memo.body).lineLimit(3).textSelection(.enabled)
                     }
-                    Button("메모 선택…") {
-                        memoDate = model.workDate
-                        memoIDs = Set(meeting.memoSnapshots.map(\.memoID))
-                        model.message = nil
-                        showingMemoPicker = true
-                    }.disabled(model.isSummarizing)
-                }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("메모 선택…") {
+                    memoDate = model.workDate
+                    memoIDs = Set(meeting.memoSnapshots.map(\.memoID))
+                    model.message = nil
+                    showingMemoPicker = true
+                }.disabled(model.isSummarizing)
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private func summaryTab(_ meeting: Meeting) -> some View {
+        GroupBox("AI 요약 초안") {
+            VStack(alignment: .leading, spacing: 8) {
+                if meeting.localOnly {
+                    Label("로컬 전용 회의 · 음성, 전사, 메모를 외부 AI로 보내지 않습니다. 아래에서 직접 회의록을 작성하세요.", systemImage: "lock.shield")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Button(meeting.summary == nil ? "전사와 메모 요약" : "요약 다시 생성", systemImage: "sparkles") { model.summarize() }
+                            .disabled(model.isBusy || !model.canSummarize)
+                        if model.isSummarizing { ProgressView().controlSize(.small); Text("요약 중…") }
+                    }
+                    Text("요약을 실행하면 활성 전사 텍스트·회의 메모·선택한 메모가 연결된 ChatGPT 계정으로 전송됩니다. 음성 파일은 전송하지 않습니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !model.canSummarize { Text("외부 AI 요약은 설정의 AI 사용 및 ChatGPT 연결 상태를 확인해 주세요.").font(.caption) }
+                }
+                if let summary = meeting.summary, !summary.isManual { aiSummary(meeting, summary) }
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        MeetingManualSummaryView(model: model)
+    }
+
+    @ViewBuilder private func aiSummary(_ meeting: Meeting, _ summary: MeetingSummary) -> some View {
+        Divider()
+        HStack {
+            Text("버전 \(summary.version)").font(.headline)
+            if summary.isUserEdited { StatusBadge(label: "직접 편집함", systemImage: "pencil", tone: .neutral) }
+        }
+        if meeting.isSummaryStale || model.hasEdits {
+            Label("원문이 변경되었습니다. 요약을 다시 생성해 확인하세요.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
+        Text("AI가 작성한 초안입니다. 결정사항·담당자·기한은 원문과 대조하세요.").font(.caption).foregroundStyle(.secondary)
+        TextEditor(text: $model.summaryDraft).frame(minHeight: 220)
+            .accessibilityLabel("회의 요약 초안").disabled(model.isSummarizing)
+        if summary.isUserEdited { Text("직접 편집한 초안 · 아래 인용은 AI 생성 당시의 근거입니다.").font(.caption).foregroundStyle(.secondary) }
+        DisclosureGroup("AI 생성 근거 확인") {
+            let items = summary.structuredOutput.summary + summary.structuredOutput.decisions + summary.structuredOutput.actionItems + summary.structuredOutput.openQuestions
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.text).font(.callout)
+                    ForEach(Array(item.citations.enumerated()), id: \.offset) { _, citation in
+                        let label = summary.sources.first { $0.id == citation.sourceID }?.kind.label ?? "근거"
+                        Text("\(label): \(citation.quote)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }.padding(.vertical, 5)
             }
+        }
+    }
+
+    @ViewBuilder private func deletedEditor(_ meeting: Meeting) -> some View {
+        Text(meeting.title).font(.title2)
+        HStack {
+            StatusBadge(label: "휴지통", systemImage: "trash", tone: .warning)
+            Text("휴지통에 보관된 회의록입니다.").foregroundStyle(.secondary)
+            Spacer()
+            Button("회의록 복원") { model.restoreSelected() }
+        }
+        GroupBox("회의 전사") { Text(meeting.transcript).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }
+        GroupBox("직접 작성한 메모") { Text(meeting.notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }
+        MeetingRecordingLibraryView(model: model)
+        MeetingTranscriptVersionsView(model: model)
+        if let url = model.recorder.recordingURL {
             HStack {
-                Button("저장") { _ = model.save() }.keyboardShortcut("s", modifiers: .command)
-                    .disabled(model.isSummarizing || (!model.hasEdits && !model.hasSummaryEdits && !model.hasMetadataEdits))
-                if !meeting.localOnly {
-                    Button(meeting.summary == nil ? "전사와 메모 요약" : "요약 다시 생성") { model.summarize() }
-                        .disabled(model.isBusy || !model.canSummarize)
-                }
-                if model.isSummarizing { ProgressView().controlSize(.small); Text("요약 중…") }
-                Text(model.hasEdits || model.hasSummaryEdits || model.hasMetadataEdits ? "저장 대기" : "저장됨").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("내보내기…") { exportMeeting() }.disabled(model.isSummarizing)
-                Button("삭제", role: .destructive) { confirmingDelete = true }
-                    .disabled(!model.canDeleteSelected)
-            }
-            if meeting.localOnly {
-                Label("로컬 전용 회의 · 음성, 전사, 메모를 외부 AI로 보내지 않습니다. 외부 AI 요약은 사용할 수 없습니다.", systemImage: "lock.shield")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("요약을 실행하면 활성 전사 텍스트·회의 메모·선택한 메모가 연결된 ChatGPT 계정으로 전송됩니다. 음성 파일은 전송하지 않습니다.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if !model.canSummarize { Text("외부 AI 요약은 설정의 AI 사용 및 ChatGPT 연결 상태를 확인해 주세요.").font(.caption) }
-            }
-            if let summary = meeting.summary, !summary.isManual {
-                GroupBox("요약 초안 · 버전 \(summary.version)") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if meeting.isSummaryStale || model.hasEdits {
-                            Text("원문이 변경되었습니다. 요약을 다시 생성해 확인하세요.").foregroundStyle(.orange)
-                        }
-                        Text("AI가 작성한 초안입니다. 결정사항·담당자·기한은 원문과 대조하세요.").font(.caption).foregroundStyle(.secondary)
-                        TextEditor(text: $model.summaryDraft).frame(minHeight: 220)
-                            .accessibilityLabel("회의 요약 초안").disabled(model.isSummarizing)
-                        if summary.isUserEdited { Text("직접 편집한 초안 · 아래 인용은 AI 생성 당시의 근거입니다.").font(.caption).foregroundStyle(.secondary) }
-                        DisclosureGroup("AI 생성 근거 확인") {
-                            let items = summary.structuredOutput.summary + summary.structuredOutput.decisions + summary.structuredOutput.actionItems + summary.structuredOutput.openQuestions
-                            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.text).font(.callout)
-                                    ForEach(Array(item.citations.enumerated()), id: \.offset) { _, citation in
-                                        let label = summary.sources.first { $0.id == citation.sourceID }?.kind.label ?? "근거"
-                                        Text("\(label): \(citation.quote)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                                    }
-                                }.padding(.vertical, 5)
-                            }
-                        }
-                    }.padding(6)
-                }
+                Button("녹음 내보내기…") { exportAudio(url) }
+                Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
             }
         }
     }
@@ -263,6 +389,166 @@ struct MeetingsScreen: View {
             guard result == .OK, let destination = panel.url else { return }
             do { try FileManager.default.copyItem(at: url, to: destination) } catch { model.show(error) }
         }
+    }
+}
+
+// MARK: Library
+
+/// Search, trash switch, filters and a month-grouped list. Rows show what each meeting already has.
+private struct MeetingLibraryView: View {
+    @Bindable var model: MeetingsModel
+
+    var body: some View {
+        let rows = model.visibleRows
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("회의록 검색", text: $model.query).textFieldStyle(.roundedBorder)
+            Picker("회의록 보관함", selection: $model.showingDeleted) {
+                Text("회의록").tag(false)
+                Text("휴지통").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            filters
+            if rows.isEmpty {
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: model.query.isEmpty && activeFilterCount == 0 ? "tray" : "magnifyingglass")
+                } description: {
+                    Text(emptyDetail)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(selection: Binding<String?>(get: { model.selected?.id }, set: { if let id = $0 { model.select(id) } })) {
+                    ForEach(monthGroups(rows), id: \.title) { group in
+                        Section(group.title) {
+                            ForEach(group.rows, id: \.id) { meeting in
+                                MeetingLibraryRow(meeting: meeting, calendar: model.calendar).tag(meeting.id)
+                            }
+                        }
+                    }
+                }.listStyle(.inset)
+            }
+            Text("\(model.showingDeleted ? "휴지통" : "회의록") \(rows.count)개")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(12)
+    }
+
+    private var activeFilterCount: Int {
+        [!model.filterProjectID.isEmpty, !model.filterTagID.isEmpty, model.filterStart != nil, model.oldestFirst].filter { $0 }.count
+    }
+
+    private var filters: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("프로젝트", selection: $model.filterProjectID) {
+                    Text("모든 프로젝트").tag("")
+                    ForEach(model.projects) { Text($0.name + ($0.archivedAt == nil ? "" : " · 보관됨")).tag($0.id) }
+                }
+                Picker("태그", selection: $model.filterTagID) {
+                    Text("모든 태그").tag("")
+                    ForEach(model.tags) { Text($0.name).tag($0.id) }
+                }
+                Toggle("날짜 범위", isOn: Binding(get: { model.filterStart != nil }, set: {
+                    model.filterStart = $0 ? model.workDate : nil; model.filterEnd = $0 ? model.workDate : nil
+                }))
+                if let start = model.filterStart, let end = model.filterEnd {
+                    WorkDatePicker(title: "시작", value: Binding(get: { model.filterStart ?? start }, set: { model.filterStart = $0 }), calendar: model.calendar)
+                    WorkDatePicker(title: "종료", value: Binding(get: { model.filterEnd ?? end }, set: { model.filterEnd = $0 }), calendar: model.calendar)
+                }
+                Toggle("오래된 날짜부터", isOn: $model.oldestFirst)
+                if activeFilterCount > 0 {
+                    Button("필터 해제") {
+                        model.filterProjectID = ""; model.filterTagID = ""
+                        model.filterStart = nil; model.filterEnd = nil; model.oldestFirst = false
+                    }
+                }
+            }.padding(.top, 6)
+        } label: {
+            HStack(spacing: 6) {
+                Text("분류·기간·정렬")
+                if activeFilterCount > 0 {
+                    StatusBadge(label: "\(activeFilterCount)개 적용", systemImage: "line.3.horizontal.decrease.circle", tone: .info)
+                }
+            }
+        }
+    }
+
+    private var emptyTitle: String {
+        if !model.query.isEmpty || activeFilterCount > 0 { return "일치하는 회의록 없음" }
+        return model.showingDeleted ? "휴지통이 비어 있습니다" : "회의록이 없습니다"
+    }
+
+    private var emptyDetail: String {
+        if !model.query.isEmpty || activeFilterCount > 0 { return "검색어나 분류·기간 필터를 바꿔 보세요." }
+        return model.showingDeleted ? "삭제한 회의록은 여기에서 복원할 수 있습니다." : "도구 막대의 ‘새 회의’로 회의록을 만드세요."
+    }
+
+    private struct MonthGroup { let title: String; let rows: [Meeting] }
+
+    /// Keeps the list order and starts a section whenever the month changes.
+    private func monthGroups(_ rows: [Meeting]) -> [MonthGroup] {
+        var groups: [MonthGroup] = []
+        for meeting in rows {
+            let title = "\(meeting.workDate.year)년 \(meeting.workDate.month)월"
+            if let last = groups.last, last.title == title {
+                groups[groups.count - 1] = MonthGroup(title: title, rows: last.rows + [meeting])
+            } else if let index = groups.firstIndex(where: { $0.title == title }) {
+                // Non-contiguous months (custom order) still get a unique section.
+                groups[index] = MonthGroup(title: title, rows: groups[index].rows + [meeting])
+            } else {
+                groups.append(MonthGroup(title: title, rows: [meeting]))
+            }
+        }
+        return groups
+    }
+}
+
+private struct MeetingLibraryRow: View {
+    let meeting: Meeting
+    let calendar: WorkCalendar
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(meeting.title.isEmpty ? "제목 없음" : meeting.title).fontWeight(.medium).lineLimit(2)
+            HStack(spacing: 6) {
+                Text(KoreanDateLabel.monthDayWeekday(meeting.workDate, calendar: calendar))
+                if hasTranscript {
+                    Image(systemName: "waveform").accessibilityLabel("전사 있음").help("전사 있음")
+                }
+                if meeting.summary != nil {
+                    Image(systemName: "list.bullet.rectangle").accessibilityLabel("요약 있음").help("요약 있음")
+                }
+                if !meeting.localOnly {
+                    Image(systemName: "sparkles").accessibilityLabel("AI 요약 허용").help("AI 요약 허용")
+                }
+            }.font(.caption).foregroundStyle(.secondary)
+            if meeting.isSummaryStale {
+                Label("원문 변경 · 요약 갱신 필요", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            } else if let preview {
+                Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 3)
+        .help(meeting.title)
+    }
+
+    private var hasTranscript: Bool {
+        meeting.activeTranscriptRunID != nil || !meeting.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// First non-empty line of the summary, notes or transcript.
+    private var preview: String? {
+        for text in [meeting.summary?.content, meeting.notes, meeting.transcript] {
+            if let line = text?.split(whereSeparator: \.isNewline).lazy
+                .map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }) {
+                return line.hasPrefix("#") ? String(line.drop { $0 == "#" || $0 == " " }) : line
+            }
+        }
+        return nil
+    }
+}
+
+enum MeetingTimeText {
+    static func duration(_ value: Double) -> String {
+        let seconds = Int(max(0, value.isFinite ? value : 0))
+        return seconds >= 3_600 ? String(format: "%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60) : String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 }
 #endif

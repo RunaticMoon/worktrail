@@ -42,6 +42,11 @@ function control(role, label) {
     return scan(function (_, r, text) { return r === role && text.indexOf(label) >= 0; });
 }
 function button(label) { return control('AXButton', label); }
+// Editor regions are SegmentedFilterBar buttons with stable identifiers (meeting.tab.*).
+function tab(name) {
+    var node = scan(function (n, role) { return role === 'AXButton' && string(read(n, 'AXIdentifier')) === 'meeting.tab.' + name; });
+    requireThat(node, 'MEETING_TAB_NOT_FOUND'); press(node); delay(0.2);
+}
 function assertFront() {
     requireThat(Number($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier) === pid, 'REVIEW_APP_LOST_FOCUS');
 }
@@ -163,10 +168,12 @@ function run(args) {
         stage = 'create'; press(button('새 회의'));
         var title = 'Synthetic meeting keyboard QA';
         edit(control('AXTextField', '회의 제목'), title);
+        tab('transcript');
         edit(control('AXTextArea', '회의 전사 원문'), 'Synthetic transcript: release review on Friday.');
+        tab('notes');
         edit(control('AXTextArea', '회의 메모'), 'Synthetic notes: verify the meeting draft.');
         requireThat(!enabled(button('전사와 메모 요약')), 'AI_ENABLED_IN_OFFLINE_FIXTURE');
-        stage = 'manual_summary';
+        stage = 'manual_summary'; tab('summary');
         edit(control('AXTextArea', '직접 작성 요약'), 'Synthetic manual summary without AI.');
         edit(control('AXTextArea', '직접 작성 결정사항'), 'Synthetic approved decision.');
         edit(control('AXTextArea', '직접 작성 할 일'), 'Synthetic reviewed follow-up.');
@@ -175,11 +182,13 @@ function run(args) {
         requireThat(!enabled(button('저장')), 'KEYBOARD_SAVE_NOT_PERSISTED');
         stage = 'navigation_preserves_edits';
         var notes = 'Synthetic notes: navigating keeps the edit.';
+        tab('notes');
         edit(control('AXTextArea', '회의 메모'), notes);
         events.keyCode(18, {using: ['command down']}); delay(0.2); // Cmd+1: Today.
         openMeetings();
         requireThat(string(read(control('AXTextField', '회의 제목'), 'AXValue')) === title, 'SELECTION_LOST');
         requireThat(string(read(control('AXTextArea', '회의 메모'), 'AXValue')) === notes, 'EDIT_LOST_ON_NAVIGATION');
+        events.keyCode(20, {using: ['command down', 'option down']}); delay(0.3); // Cmd+Option+3: summary region.
         requireThat(string(read(control('AXTextArea', '직접 작성 요약'), 'AXValue')) === 'Synthetic manual summary without AI.', 'MANUAL_SUMMARY_LOST_ON_NAVIGATION');
         requireThat(string(read(control('AXTextArea', '직접 작성 결정사항'), 'AXValue')) === 'Synthetic approved decision.', 'MANUAL_DECISION_LOST_ON_NAVIGATION');
         stage = 'review_cancel';
@@ -194,8 +203,9 @@ function run(args) {
         requireThat(button('회의록 복원'), 'SOFT_DELETE_MISSING');
         stage = 'restore'; press(button('회의록 복원'));
         requireThat(string(read(control('AXTextField', '회의 제목'), 'AXValue')) === title, 'RESTORE_TITLE_MISMATCH');
+        tab('notes');
         requireThat(string(read(control('AXTextArea', '회의 메모'), 'AXValue')) === notes, 'RESTORE_NOTES_MISMATCH');
-        return JSON.stringify({ok: true, fixtureArgumentsVerified: true, keyboardRoute: keyboardRoute,
+        return JSON.stringify({ok: true, fixtureArgumentsVerified: true, keyboardRoute: keyboardRoute, editorRegionShortcut: true,
             editorFocus: "accessibility-with-pointer-fallback", keyboardEditAndSave: true, navigationPreservesEdits: true, softDeleteAndRestore: true,
             manualSectionsPersisted: true, reviewedTaskCancel: true, ownerUnassigned: true,
             aiDisabled: true, microphoneUsed: false, accountAccessed: false});

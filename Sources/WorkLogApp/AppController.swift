@@ -126,7 +126,8 @@ import WorkLogCore
             secrets = SecretsModel(environment: env)
             settingsModel = SettingsModel(environment: env, credentialStore: usesFixture ? nil : serviceCredentials)
             backups = BackupModel(environment: env)
-            meetings = MeetingsModel(environment: env)
+            meetings = MeetingsModel(environment: env, audio: MeetingRecordingSession(environment: env,
+                cohereTranscriber: { MeetingCohereEngine(models: $0) }))
             if !usesFixture {
                 activityIntegrations = ActivityIntegrationsModel(dataRoot: env.options.paths.dataRoot,
                     repo: env.repo, credentials: serviceCredentials,

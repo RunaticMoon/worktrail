@@ -1,4 +1,4 @@
-// swift-tools-version:5.10
+// swift-tools-version:6.2
 import PackageDescription
 
 var appDependencies: [Target.Dependency] = ["WorkLogCore"]
@@ -10,9 +10,12 @@ var dependencies: [Package.Dependency] = [
 dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"))
 appDependencies.append(.product(name: "Sparkle", package: "Sparkle"))
 // Core ML inference is app-only. Keep the public SDK and model revisions explicit.
-dependencies.append(.package(url: "https://github.com/argmaxinc/argmax-oss-swift", exact: "1.1.1"))
+dependencies.append(.package(url: "https://github.com/argmaxinc/argmax-oss-swift", exact: "1.2.0"))
 appDependencies.append(.product(name: "WhisperKit", package: "argmax-oss-swift"))
 appDependencies.append(.product(name: "SpeakerKit", package: "argmax-oss-swift"))
+// Cohere Transcribe (offline refined pass) only: no TTS, diarizer or NeMo text-normalization traits.
+dependencies.append(.package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: []))
+appDependencies.append(.product(name: "FluidAudio", package: "FluidAudio"))
 #endif
 
 // WorkLog — 임시 코드명. 표시 이름·bundle id·데이터 경로는 AppIdentity에서 교체한다.
@@ -53,5 +56,7 @@ let package = Package(
             dependencies: ["WorkLogCore"],
             resources: [.copy("Fixtures")]
         ),
-    ]
+    ],
+    // Tools 6.2 is required for package traits; the code stays in Swift 5 language mode.
+    swiftLanguageModes: [.v5]
 )

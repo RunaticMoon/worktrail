@@ -3,6 +3,37 @@ import Foundation
 import Observation
 import WorkLogCore
 
+/// Regions of one meeting below the fixed header. ⌘⌥1–4 switch regions, like the Day screen.
+enum MeetingEditorTab: String, CaseIterable, Identifiable {
+    case transcript, notes, summary, details
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .transcript: return "녹음·전사"
+        case .notes: return "메모"
+        case .summary: return "요약"
+        case .details: return "정보"
+        }
+    }
+    var systemImage: String {
+        switch self {
+        case .transcript: return "waveform"
+        case .notes: return "note.text"
+        case .summary: return "list.bullet.rectangle"
+        case .details: return "info.circle"
+        }
+    }
+    var shortcutCharacter: Character {
+        switch self {
+        case .transcript: return "1"
+        case .notes: return "2"
+        case .summary: return "3"
+        case .details: return "4"
+        }
+    }
+    var shortcutHint: String { "⌘⌥" + String(shortcutCharacter) }
+}
+
 struct MeetingTaskReview: Identifiable {
     let meetingID: String
     let revision: Int
@@ -40,6 +71,8 @@ struct MeetingTaskReview: Identifiable {
     var oldestFirst = false
     var segmentFilter = MeetingSegmentFilter()
     var transcriptExpanded = false
+    /// Editor region shown below the header. Kept across meetings so navigation does not reset it.
+    var editorTab: MeetingEditorTab = .transcript
     var selectedSegmentID: String?
     var taskReview: MeetingTaskReview?
     var summaryHistory: [MeetingSummary] = []
@@ -121,6 +154,7 @@ struct MeetingTaskReview: Identifiable {
     func openLocalSearchHit(_ hit: MeetingLocalSearchHit) {
         select(hit.meetingID)
         guard selected?.id == hit.meetingID else { return }
+        editorTab = .transcript
         if let runID = hit.runID { viewedRunID = runID; refreshRun(); transcriptExpanded = true }
         if let segment = segments.first(where: { $0.id == hit.segmentID }), !segmentFilter.matches(segment) {
             segmentFilter = MeetingSegmentFilter()

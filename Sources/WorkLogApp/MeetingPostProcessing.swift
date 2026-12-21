@@ -58,17 +58,20 @@ struct MeetingFinalizationFailure: Error {
     }
 }
 
-/// Bounded file windows; large-v3 is completely unloaded before SpeakerKit loads.
+/// Bounded file windows; the final transcription model is completely unloaded before SpeakerKit loads.
+/// `finalRole` selects the refined-transcription model (Whisper large-v3 or Cohere Transcribe).
+/// Non-Whisper roles need an injected `transcriber`; this file never links their SDKs.
 enum MeetingPostProcessing {
     static func run(recordingID: String, store: MeetingAudioStore, archive: MeetingAudioArchive,
                     models: MeetingLocalModelStore, preferences: MeetingAudioPreferences,
                     mode: MeetingProcessingMode = .refinedAndDiarized, sourceRunID: String? = nil,
+                    finalRole: MeetingModelRole = .final,
                     transcriber: (any MeetingFileTranscribing)? = nil, speakerEngine: (any MeetingFileDiarizing)? = nil,
                     progress: @escaping @Sendable (String) async -> Void) async throws {
         var completedRefined: MeetingTranscriptRun?
         do {
             try await process(recordingID: recordingID, store: store, archive: archive, models: models,
-                preferences: preferences, mode: mode, sourceRunID: sourceRunID,
+                preferences: preferences, mode: mode, sourceRunID: sourceRunID, finalRole: finalRole,
                 transcriber: transcriber, speakerEngine: speakerEngine,
                 didCompleteRefined: { completedRefined = $0 }, progress: progress)
         } catch {
@@ -76,7 +79,7 @@ enum MeetingPostProcessing {
             let retrySource: MeetingTranscriptRun?
             if let completedRefined, mode != .refinedOnly {
                 retrySource = try? await reusableRefinedRun(recordingID: recordingID, store: store,
-                    archive: archive, models: models, preferences: preferences,
+                    archive: archive, models: models, preferences: preferences, finalRole: finalRole,
                     sourceRunID: completedRefined.id, expectedRevision: completedRefined.revision)
             } else {
                 retrySource = nil
@@ -90,7 +93,7 @@ enum MeetingPostProcessing {
 
     private static func process(recordingID: String, store: MeetingAudioStore, archive: MeetingAudioArchive,
                                 models: MeetingLocalModelStore, preferences: MeetingAudioPreferences,
-                                mode: MeetingProcessingMode, sourceRunID: String?,
+                                mode: MeetingProcessingMode, sourceRunID: String?, finalRole: MeetingModelRole,
                                 transcriber: (any MeetingFileTranscribing)?, speakerEngine: (any MeetingFileDiarizing)?,
                                 didCompleteRefined: (MeetingTranscriptRun) -> Void,
                                 progress: @escaping @Sendable (String) async -> Void) async throws {
@@ -100,7 +103,8 @@ enum MeetingPostProcessing {
             throw WorkLogError.validation("일부 원본 음성이 없거나 준비되지 않았습니다. 원본을 확인한 뒤 재시도하세요.")
         }
         let tracks = allTracks
-        let descriptor = try await models.descriptor(for: .final)
+        guard MeetingModelRole.finalRoles.contains(finalRole) else { throw MeetingLocalModelError.missing(finalRole) }
+        let descriptor = try await models.descriptor(for: finalRole)
         let hashes = try tracks.map { try sourceHash($0, archive: archive) }
         let fingerprint = try sourceFingerprint(tracks, hashes: hashes)
         let settings = try refinedSettings(preferences: preferences, fingerprint: fingerprint)
@@ -119,8 +123,14 @@ enum MeetingPostProcessing {
             }
             if !existing.isEmpty { await progress("일치하는 완료 결과가 없어 정밀 전사를 새 버전으로 실행합니다.") }
             let created = try store.createRun(meetingID: recording.meetingID, recordingID: recordingID, stage: .refined,
-                engine: "WhisperKit", modelIdentifier: descriptor.modelID, modelRevision: descriptor.revision, settingsJSON: settings)
-            let whisper: any MeetingFileTranscribing = transcriber ?? MeetingWhisperEngine(models: models, profile: .final)
+                engine: finalRole.engineName, modelIdentifier: descriptor.modelID, modelRevision: descriptor.revision, settingsJSON: settings)
+            let whisper: any MeetingFileTranscribing
+            if let transcriber { whisper = transcriber }
+            else if finalRole == .final { whisper = MeetingWhisperEngine(models: models, profile: .final) }
+            else {
+                _ = try? store.finishRun(id: created.id, status: .failed)
+                throw MeetingLocalModelError.missing(finalRole)
+            }
             do {
                 for (index, track) in tracks.enumerated() {
                     try Task.checkCancellation()
@@ -151,7 +161,7 @@ enum MeetingPostProcessing {
         let speakerDescriptor = try await models.descriptor(for: .diarization)
         let diarizationSettings = try StableJSON.string(DiarizationConfiguration(sourceRevision: refined.revision, sourceFingerprint: fingerprint))
         let diarized = try store.createRun(meetingID: recording.meetingID, recordingID: recordingID, stage: .diarized,
-            engine: "SpeakerKit + WhisperKit", modelIdentifier: descriptor.modelID + " + " + speakerDescriptor.modelID,
+            engine: "SpeakerKit + " + finalRole.engineName, modelIdentifier: descriptor.modelID + " + " + speakerDescriptor.modelID,
             modelRevision: descriptor.revision + "/" + speakerDescriptor.revision,
             settingsJSON: diarizationSettings, sourceRunID: refined.id)
         let diarizer: any MeetingFileDiarizing = speakerEngine ?? MeetingDiarizationEngine(models: models)
@@ -191,11 +201,12 @@ enum MeetingPostProcessing {
     /// A supplied revision pins retry advice to the exact completed source of a failed attempt.
     static func reusableRefinedRun(recordingID: String, store: MeetingAudioStore, archive: MeetingAudioArchive,
                                    models: MeetingLocalModelStore, preferences: MeetingAudioPreferences,
+                                   finalRole: MeetingModelRole = .final,
                                    sourceRunID: String? = nil, expectedRevision: Int? = nil) async throws -> MeetingTranscriptRun? {
         guard let recording = try store.recording(id: recordingID) else { return nil }
         let tracks = try store.tracks(recordingID: recordingID)
         guard !tracks.isEmpty, tracks.allSatisfy({ $0.fileState == .available }) else { return nil }
-        let descriptor = try await models.descriptor(for: .final)
+        let descriptor = try await models.descriptor(for: finalRole)
         let hashes = try tracks.map { try sourceHash($0, archive: archive) }
         let fingerprint = try sourceFingerprint(tracks, hashes: hashes)
         let settings = try refinedSettings(preferences: preferences, fingerprint: fingerprint)
@@ -296,30 +307,47 @@ enum MeetingPostProcessing {
 
 }
 
+/// Up to 30 s windows in file time. Each window after the first restarts where
+/// `MeetingFinalWindowing` says, so an utterance crossing a window end is decoded again in full
+/// instead of losing everything before the 2 s overlap.
 private actor MeetingFinalWindowAccumulator {
+    static let windowSamples = 30 * 16_000
     let track: MeetingAudioTrack
     let run: MeetingTranscriptRun
     let store: MeetingAudioStore
     let engine: any MeetingFileTranscribing
-    private var tail: [Float] = []
+    private var buffer: [Float] = []
+    private var bufferStart: Double?
     private var merger: MeetingPreviewMerger
     init(track: MeetingAudioTrack, run: MeetingTranscriptRun, store: MeetingAudioStore, engine: any MeetingFileTranscribing) {
         self.track = track; self.run = run; self.store = store; self.engine = engine
         merger = MeetingPreviewMerger(ids: store.repo.ids)
     }
     func append(_ samples: [Float], at fileStart: Double) async throws {
-        let offset = fileStart - Double(tail.count) / 16_000
-        let window = tail + samples
+        if bufferStart == nil || buffer.isEmpty { bufferStart = fileStart - Double(buffer.count) / 16_000 }
+        buffer.append(contentsOf: samples)
+        while buffer.count >= Self.windowSamples { try await decodeWindow(isLast: false) }
+    }
+    func finish() async throws {
+        while !buffer.isEmpty { try await decodeWindow(isLast: buffer.count <= Self.windowSamples) }
+        try save(merger.finish())
+    }
+    private func decodeWindow(isLast: Bool) async throws {
+        let start = bufferStart ?? 0
+        let window = Array(buffer.prefix(Self.windowSamples))
+        let end = start + Double(window.count) / 16_000
         let spans = try await engine.transcribe(samples: window, language: "ko")
         try Task.checkCancellation()
+        let decision = MeetingFinalWindowing.decide(spans: spans, windowStart: start, windowEnd: end, isLastWindow: isLast)
         // Merge in file time first: discontinuities are projected only when saving the segment.
         let request = MeetingPreviewRequest(sessionID: run.id, recordingID: track.recordingID, generation: 0,
-            trackID: track.id, windowStart: max(0, offset), samples: window)
+            trackID: track.id, windowStart: start, samples: window, isFinal: decision.finalizeWindow)
         let changes = merger.merge(spans, request: request)
         try save(changes)
-        tail = Array(window.suffix(32_000))
+        let consumed = min(buffer.count, max(1, Int(((decision.nextStart - start) * 16_000).rounded())))
+        buffer.removeFirst(consumed)
+        bufferStart = start + Double(consumed) / 16_000
     }
-    func finish() throws { try save(merger.finish()) }
     private func save(_ segments: [MeetingPreviewSegment]) throws {
         _ = try store.checkpointLiveSegments(runID: run.id, trackID: track.id, segments: segments.map {
             MeetingSegmentInput(trackID: track.id, sourceKey: $0.id,

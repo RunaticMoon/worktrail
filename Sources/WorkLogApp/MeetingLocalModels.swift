@@ -5,15 +5,36 @@ import Observation
 import WorkLogCore
 
 enum MeetingModelRole: String, CaseIterable, Codable, Sendable, Identifiable {
-    case live, final, diarization
+    case live, final, cohereFinal, diarization
     var id: String { rawValue }
     var label: String {
         switch self {
         case .live: return "실시간 전사 · Whisper large-v3-turbo"
         case .final: return "최종 전사 · Whisper large-v3"
+        case .cohereFinal: return "최종 전사 · Cohere Transcribe 2.0 Nano"
         case .diarization: return "화자 구분 · SpeakerKit"
         }
     }
+    /// Roles that can run the post-recording refined transcription.
+    static let finalRoles: [MeetingModelRole] = [.final, .cohereFinal]
+    /// Short engine name for pickers and run metadata.
+    var engineName: String {
+        switch self {
+        case .live, .final: return "WhisperKit"
+        case .cohereFinal: return "FluidAudio Cohere"
+        case .diarization: return "SpeakerKit"
+        }
+    }
+    var modelName: String {
+        switch self {
+        case .live: return "Whisper large-v3-turbo"
+        case .final: return "Whisper large-v3"
+        case .cohereFinal: return "Cohere Transcribe 2.0 Nano"
+        case .diarization: return "SpeakerKit community-1"
+        }
+    }
+    /// Pinned inference package recorded in each installation receipt.
+    var sdkVersion: String { self == .cohereFinal ? "FluidAudio 0.18.8" : "Argmax OSS 1.2.0" }
 }
 
 struct MeetingModelFile: Codable, Sendable {
@@ -410,7 +431,7 @@ actor MeetingLocalModelStore {
         }
         let verifiedFiles = installedFiles.compactMap { $0 }
         guard verifiedFiles.count == descriptor.files.count else { throw MeetingLocalModelError.missing(role) }
-        let receipt = Receipt(modelID: descriptor.modelID, revision: descriptor.revision, sdkVersion: "1.1.1",
+        let receipt = Receipt(modelID: descriptor.modelID, revision: descriptor.revision, sdkVersion: role.sdkVersion,
                               installedAt: clock.now(), license: descriptor.license, attribution: descriptor.attribution,
                               sources: descriptor.files, files: verifiedFiles)
         try JSONEncoder().encode(receipt).write(to: staging.appendingPathComponent("installation.json"), options: .atomic)
