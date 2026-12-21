@@ -43,7 +43,7 @@ final class DayViewModelSummaryTests: XCTestCase {
         // 그날 완료 (진행 중 상태였다가 그날 완료)
         let completedToday = try tasks.createTask(title: "오늘 완료", workDate: monday)
         try tasks.changeTaskStatus(taskId: completedToday.id, kind: .started, workDate: monday)
-        try tasks.completeTask(taskId: completedToday.id, workDate: wednesday, confirmRemaining: true)
+        _ = try tasks.completeTask(taskId: completedToday.id, workDate: wednesday, confirmRemaining: true)
 
         // 진행 중 + 그날 활동 있음
         let active = try tasks.createTask(title: "진행 중 활동", workDate: monday)
@@ -109,7 +109,7 @@ final class DayViewModelSummaryTests: XCTestCase {
 
         // 월요일: 메모 + 작업 완료 + 활동
         let doneMonday = try tasks.createTask(title: "월요일 완료", workDate: monday)
-        try tasks.completeTask(taskId: doneMonday.id, workDate: monday, confirmRemaining: true)
+        _ = try tasks.completeTask(taskId: doneMonday.id, workDate: monday, confirmRemaining: true)
         _ = try tasks.addActivity(taskId: doneMonday.id, body: "월요일 활동", workDate: monday)
         _ = try tasks.captureMemo(body: "월요일 메모", workDate: monday)
 
