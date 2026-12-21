@@ -7,15 +7,20 @@ import WorkLogCore
     @Environment(\.worklogContentAutofocus) private var contentAutofocus
     @Bindable var model: ProjectsModel
     let calendar: WorkCalendar
+    /// Injected clock for overdue comparisons (never `Date()` directly).
+    let clock: Clock
     let onOpen: (String) -> Void
     let onCapture: () -> Void
     let onProjectCreated: () -> Void
     var relatedMeetings: [Meeting] = []
     var onOpenMeetings: ((String) -> Void)? = nil
     var detailDismissalRevision: Int = 0
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var taskSelection: String?
     @State private var showsProjectTasks = false
     @State private var showsProjectCreator = false
+    @State private var projectQuery = ""
+    @State private var openTasksOnly = false
     @FocusState private var projectsFocused: Bool
     @FocusState private var tasksFocused: Bool
     @FocusState private var fallbackFocused: Bool
@@ -41,7 +46,9 @@ import WorkLogCore
                     actionTitle: "프로젝트 추가 ⌘N", action: onCreateProject)
                     .focusable().focused($fallbackFocused)
                     .onKeyPress(keys: [.return, .space], phases: .down) { press in
-                        guard fallbackFocused, press.modifiers.isEmpty, !hasMarkedText else { return .ignored }
+                        // Error states render a RecoveryNotice, never an empty-project prompt:
+                        // Return/Space must not open the project creator from an error state.
+                        guard model.errorMessage == nil, fallbackFocused, press.modifiers.isEmpty, !hasMarkedText else { return .ignored }
                         onCreateProject()
                         return .handled
                     }
@@ -106,65 +113,88 @@ import WorkLogCore
         .onChange(of: model.selectedProjectId) { _, _ in
             taskSelection = tasksFocused ? model.tasks.first?.id : nil
         }
-        .onChange(of: model.tasks.map(\.id)) { _, ids in
+        .onChange(of: visibleTasks.map(\.id)) { _, ids in
             if let taskSelection, !ids.contains(taskSelection) { self.taskSelection = tasksFocused ? ids.first : nil }
         }
         .worklogAnimation(.easeInOut(duration: 0.16), value: showsProjectTasks)
     }
 
+    /// Projects matching the lightweight name search; an empty query keeps every project.
+    private var visibleProjects: [ProjectSummary] {
+        let trimmed = projectQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return model.projects }
+        return model.projects.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+    }
+
     private var projectList: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(model.projects) { project in
-                        Button {
-                            model.select(project.id)
-                            projectsFocused = true
-                            showsProjectTasks = true
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(project.name)
-                                    .font(.body.weight(model.selectedProjectId == project.id ? .semibold : .regular))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text("진행 중 \(project.openTaskCount) · 전체 \(project.totalTaskCount)")
-                                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("프로젝트 찾기", text: $projectQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("프로젝트 이름 검색")
+                    .accessibilityIdentifier("project-list-search")
+                    .worklogHelp("프로젝트 이름으로 찾기 · ↓ 목록으로 이동")
+                if visibleProjects.isEmpty {
+                    StateView(kind: .noResults, title: "일치하는 프로젝트가 없습니다", detail: "검색어를 지우거나 다른 이름으로 찾으세요.",
+                        actionTitle: "검색 지우기", action: { projectQuery = "" })
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(visibleProjects) { project in
+                                projectRow(project)
                             }
-                            .padding(.horizontal, 8).padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, minHeight: WorkLogTheme.rowHeight, alignment: .leading)
                         }
-                        .buttonStyle(WorkLogSourceRowStyle(isSelected: model.selectedProjectId == project.id,
-                            isFocused: projectsFocused && model.selectedProjectId == project.id))
-                        .focusable(false)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text("\(project.name), 진행 중 업무 \(project.openTaskCount)개, 전체 업무 \(project.totalTaskCount)개"))
-                        .accessibilityAddTraits(model.selectedProjectId == project.id ? .isSelected : [])
-                        .accessibilityHint("↑↓로 선택, → 또는 Return으로 프로젝트 업무 보기")
-                        .worklogHelp("프로젝트 업무 보기", keys: "→ / Return")
-                        .id(project.id)
+                        .padding(2)
                     }
+                    .focusable()
+                    .focusEffectDisabled()
+                    .focused($projectsFocused)
+                    .accessibilityLabel("프로젝트 목록")
+                    .onKeyPress(keys: [.upArrow, .downArrow, .rightArrow, .return], phases: [.down, .repeat]) { press in
+                        guard press.modifiers.isEmpty, !hasMarkedText else { return .ignored }
+                        if press.key == .return || press.key == .rightArrow {
+                            if press.phase == .down { focusProjectTasks() }
+                        } else { moveProjectSelection(press.key == .upArrow ? -1 : 1) }
+                        return .handled
+                    }
+                    .onChange(of: projectsFocused) { _, focused in
+                        if focused && model.selectedProjectId == nil { model.select(visibleProjects.first?.id) }
+                    }
+                    .onChange(of: model.selectedProjectId) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                    .onAppear { if let id = model.selectedProjectId { proxy.scrollTo(id) } }
                 }
-                .padding(2)
             }
-            .focusable()
-            .focusEffectDisabled()
-            .focused($projectsFocused)
-            .accessibilityLabel("프로젝트 목록")
-            .onKeyPress(keys: [.upArrow, .downArrow, .rightArrow, .return], phases: [.down, .repeat]) { press in
-                guard press.modifiers.isEmpty, !hasMarkedText else { return .ignored }
-                if press.key == .return || press.key == .rightArrow {
-                    if press.phase == .down { focusProjectTasks() }
-                } else { moveProjectSelection(press.key == .upArrow ? -1 : 1) }
-                return .handled
-            }
-            .onChange(of: projectsFocused) { _, focused in
-                if focused && model.selectedProjectId == nil { model.select(model.projects.first?.id) }
-            }
-            .onChange(of: model.selectedProjectId) { _, id in
-                if let id { proxy.scrollTo(id) }
-            }
-            .onAppear { if let id = model.selectedProjectId { proxy.scrollTo(id) } }
         }
+    }
+
+    private func projectRow(_ project: ProjectSummary) -> some View {
+        Button {
+            model.select(project.id)
+            projectsFocused = true
+            showsProjectTasks = true
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(project.name)
+                    .font(.body.weight(model.selectedProjectId == project.id ? .semibold : .regular))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("진행 중 \(project.openTaskCount) · 전체 \(project.totalTaskCount)")
+                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: WorkLogTheme.rowHeight, alignment: .leading)
+        }
+        .buttonStyle(WorkLogSourceRowStyle(isSelected: model.selectedProjectId == project.id,
+            isFocused: projectsFocused && model.selectedProjectId == project.id))
+        .focusable(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(project.name), 진행 중 업무 \(project.openTaskCount)개, 전체 업무 \(project.totalTaskCount)개"))
+        .accessibilityAddTraits(model.selectedProjectId == project.id ? .isSelected : [])
+        .accessibilityHint("↑↓로 선택, → 또는 Return으로 프로젝트 업무 보기")
+        .worklogHelp("프로젝트 업무 보기", keys: "→ / Return")
+        .id(project.id)
     }
 
     private var hasMarkedText: Bool {
@@ -185,7 +215,7 @@ import WorkLogCore
             return
         }
         fallbackFocused = false
-        if model.selectedProjectId == nil { model.select(model.projects.first?.id) }
+        if model.selectedProjectId == nil { model.select(visibleProjects.first?.id) }
         DispatchQueue.main.async { projectsFocused = true }
     }
 
@@ -195,19 +225,32 @@ import WorkLogCore
         guard model.selectedProjectId != nil else { focusProjectList(); return }
         showsProjectTasks = true
         projectsFocused = false
-        if !model.tasks.contains(where: { $0.id == taskSelection }) {
-            taskSelection = model.tasks.first?.id
+        if !visibleTasks.contains(where: { $0.id == taskSelection }) {
+            taskSelection = visibleTasks.first?.id
         }
         DispatchQueue.main.async { tasksFocused = true }
     }
 
     private func moveProjectSelection(_ offset: Int) {
-        let ids = model.projects.map(\.id)
+        let ids = visibleProjects.map(\.id)
         guard !ids.isEmpty else { return }
         if let selected = model.selectedProjectId, let index = ids.firstIndex(of: selected) {
             model.select(ids[min(max(index + offset, 0), ids.count - 1)])
         } else {
             model.select(offset < 0 ? ids.last : ids.first)
+        }
+    }
+
+    /// Tasks shown for the selected project, optionally hiding completed/cancelled ones.
+    private var visibleTasks: [ProjectTaskRow] {
+        openTasksOnly ? model.tasks.filter(Self.isOpenTask) : model.tasks
+    }
+
+    private static func isOpenTask(_ row: ProjectTaskRow) -> Bool {
+        let status = row.tracksProjectStatus ? row.projectStatus : row.overallStatus
+        switch status {
+        case .completed, .cancelled: return false
+        default: return true
         }
     }
 
@@ -227,13 +270,23 @@ import WorkLogCore
                             return .handled
                         }
                 } else {
-                    GeometryReader { geometry in
-                        // Decide once for the whole list, regardless of individual title lengths.
-                        projectTaskList(compact: geometry.size.width < TaskColumns.tableMinimumWidth)
+                    Toggle("진행 중만", isOn: $openTasksOnly)
+                        .toggleStyle(.checkbox)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("project-tasks-open-only")
+                        .worklogHelp("완료·취소한 업무 숨기기")
+                    if visibleTasks.isEmpty {
+                        StateView(kind: .noResults, title: "진행 중인 업무가 없습니다", detail: "완료·취소한 업무만 있습니다.",
+                            actionTitle: "모두 보기", action: { openTasksOnly = false })
+                    } else {
+                        GeometryReader { geometry in
+                            // Decide once for the whole list, regardless of individual title lengths.
+                            projectTaskList(compact: geometry.size.width < TaskColumns.tableMinimumWidth)
+                        }
+                        Button("선택한 업무 상세 열기") { if let taskSelection { onOpen(taskSelection) } }
+                            .disabled(taskSelection == nil).worklogHelp("업무 상세 열기", keys: "Return")
+                            .accessibilityIdentifier("project-open-selected-task")
                     }
-                    Button("선택한 업무 상세 열기") { if let taskSelection { onOpen(taskSelection) } }
-                        .disabled(taskSelection == nil).worklogHelp("업무 상세 열기", keys: "Return")
-                        .accessibilityIdentifier("project-open-selected-task")
                 }
             }
         } else {
@@ -254,7 +307,7 @@ import WorkLogCore
             ScrollView {
                 LazyVStack(spacing: 4) {
                     if !compact { taskTableHeader }
-                    ForEach(model.tasks) { row in
+                    ForEach(visibleTasks) { row in
                         VStack(spacing: 4) {
                             Button { taskSelection = row.id; tasksFocused = true } label: {
                                 projectTaskRow(row, compact: compact)
@@ -272,7 +325,7 @@ import WorkLogCore
                                     taskSelection = row.id
                                     onOpen(row.id)
                                 }
-                            if row.id != model.tasks.last?.id {
+                            if row.id != visibleTasks.last?.id {
                                 Divider().padding(.horizontal, WorkLogTheme.cardInset)
                             }
                         }
@@ -296,7 +349,7 @@ import WorkLogCore
                 return .handled
             }
             .onChange(of: tasksFocused) { _, focused in
-                if focused && taskSelection == nil { taskSelection = model.tasks.first?.id }
+                if focused && taskSelection == nil { taskSelection = visibleTasks.first?.id }
             }
             .onChange(of: taskSelection) { _, id in
                 if let id { proxy.scrollTo(id) }
@@ -373,13 +426,32 @@ import WorkLogCore
         }
     }
 
+    /// Overdue styling matches TaskListScreen: unfinished tasks past their due date are
+    /// warning-colored (system text in increased contrast) and read "마감 지남 · ...".
+    private var today: WorkDate { calendar.workDate(of: clock.now()) }
+
+    private func isOverdue(_ row: ProjectTaskRow) -> Bool {
+        guard let dueOn = row.dueOn else { return false }
+        let status = row.tracksProjectStatus ? row.projectStatus : row.overallStatus
+        switch status {
+        case .completed, .cancelled: return false
+        default: return dueOn < today
+        }
+    }
+
     private func dueDate(_ row: ProjectTaskRow) -> some View {
-        Text(row.dueOn.map { KoreanDateLabel.monthDayWeekday($0, calendar: calendar) } ?? "마감 없음")
-            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+        let overdue = isOverdue(row)
+        return Text(row.dueOn.map { due -> String in
+            let label = KoreanDateLabel.monthDayWeekday(due, calendar: calendar)
+            return overdue ? "마감 지남 · \(label)" : label
+        } ?? "마감 없음")
+            .font(.callout)
+            .foregroundStyle(overdue ? (contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color) : WorkLogTheme.muted)
+            .help(overdue ? "마감이 지난 업무" : "마감일")
     }
 
     private func moveTaskSelection(_ offset: Int) {
-        let ids = model.tasks.map(\.id)
+        let ids = visibleTasks.map(\.id)
         guard !ids.isEmpty else { return }
         if let taskSelection, let index = ids.firstIndex(of: taskSelection) {
             self.taskSelection = ids[min(max(index + offset, 0), ids.count - 1)]
@@ -387,7 +459,7 @@ import WorkLogCore
     }
 
     private func taskRowLabel(_ row: ProjectTaskRow) -> String {
-        "\(row.title), 전체 상태 \(row.overallStatus?.koreanLabel ?? "상태 없음"), 이 프로젝트 기준 \(row.tracksProjectStatus ? (row.projectStatus?.koreanLabel ?? "상태 없음") : "전체 상태 따름"), 마감 \(row.dueOn?.iso ?? "없음")"
+        "\(row.title), 전체 상태 \(row.overallStatus?.koreanLabel ?? "상태 없음"), 이 프로젝트 기준 \(row.tracksProjectStatus ? (row.projectStatus?.koreanLabel ?? "상태 없음") : "전체 상태 따름"), \(isOverdue(row) ? "마감 지남" : "마감") \(row.dueOn?.iso ?? "없음")"
     }
 }
 #endif

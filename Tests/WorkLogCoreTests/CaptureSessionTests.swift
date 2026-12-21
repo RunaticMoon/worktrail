@@ -268,6 +268,80 @@ final class CaptureSessionTests: XCTestCase {
         XCTAssertEqual(try env.repo.tasks().count, 0, "메모 탭 제출이 업무를 만들지 않는다")
     }
 
+    // MARK: - 날짜 기본값 / 업무 진행 기록 준비
+
+    @MainActor
+    func testBeginSessionDefaultDateSeedsEmptyDrafts() async throws {
+        let env = try environment(defaultKind: .memo)
+        let model = CaptureSessionModel(environment: env)
+        let target = WorkDate(year: 2026, month: 10, day: 5)
+
+        model.beginSession(defaultDate: target)
+
+        XCTAssertEqual(model.memoDraft.workDate, target, "빈 메모 초안은 기본 날짜로 채운다")
+        XCTAssertEqual(model.taskDraft.workDate, target, "빈 업무 초안도 기본 날짜로 채운다")
+        XCTAssertTrue(model.memoDraft.text.isEmpty)
+        XCTAssertTrue(model.taskDraft.text.isEmpty)
+    }
+
+    @MainActor
+    func testBeginSessionDefaultDateDoesNotOverwriteNonEmptyDraft() async throws {
+        let env = try environment(defaultKind: .memo)
+        let model = CaptureSessionModel(environment: env)
+        let today = env.calendar.workDate(of: env.options.clock.now())
+        let target = WorkDate(year: 2026, month: 10, day: 5)
+        model.beginSession()
+
+        model.memoDraft.text = "입력 중인 메모"
+        model.beginSession(defaultDate: target)
+
+        XCTAssertEqual(model.memoDraft.workDate, today, "입력 중인 메모 초안의 업무일은 덮어쓰지 않는다")
+        XCTAssertEqual(model.memoDraft.text, "입력 중인 메모")
+        XCTAssertEqual(model.taskDraft.workDate, target, "비어 있는 업무 초안은 기본 날짜로 채운다")
+
+        model.taskDraft.text = "입력 중인 업무"
+        model.beginSession(defaultDate: WorkDate(year: 2026, month: 10, day: 6))
+        XCTAssertEqual(model.taskDraft.workDate, target, "입력 중인 업무 초안의 업무일은 덮어쓰지 않는다")
+        XCTAssertEqual(model.taskDraft.text, "입력 중인 업무")
+    }
+
+    @MainActor
+    func testPrepareTaskActivityPrefillsExistingTaskWhenDraftIsEmpty() async throws {
+        let env = try environment(defaultKind: .memo)
+        let task = try env.tasks.createTask(title: "진행 기록을 받을 업무")
+        let model = CaptureSessionModel(environment: env)
+        let target = WorkDate(year: 2026, month: 10, day: 5)
+        model.beginSession()
+
+        XCTAssertTrue(model.prepareTaskActivity(taskId: task.id, defaultDate: target))
+
+        XCTAssertEqual(model.tab, .task, "업무 탭을 선택한다")
+        XCTAssertEqual(model.taskDraft.taskSelection, .existing(task.id))
+        XCTAssertEqual(model.taskDraft.taskAction, .addActivity)
+        XCTAssertEqual(model.taskDraft.workDate, target)
+        XCTAssertTrue(model.taskDraft.text.isEmpty)
+        XCTAssertTrue(model.taskDraft.tasks.contains(where: { $0.id == task.id }), "후보를 다시 불러온다")
+        XCTAssertEqual(model.memoDraft.kind, .memo)
+        XCTAssertEqual(model.taskDraft.kind, .task)
+    }
+
+    @MainActor
+    func testPrepareTaskActivityPreservesExistingUnsavedDraft() async throws {
+        let env = try environment(defaultKind: .memo)
+        let task = try env.tasks.createTask(title: "대상 업무")
+        let model = CaptureSessionModel(environment: env)
+        let today = env.calendar.workDate(of: env.options.clock.now())
+        model.beginSession()
+
+        model.taskDraft.text = "보존할 업무 초안"
+        XCTAssertFalse(model.prepareTaskActivity(taskId: task.id, defaultDate: WorkDate(year: 2026, month: 10, day: 5)))
+
+        XCTAssertEqual(model.tab, .task, "업무 탭은 선택한다")
+        XCTAssertEqual(model.taskDraft.text, "보존할 업무 초안")
+        XCTAssertEqual(model.taskDraft.taskSelection, .newTask, "사용자 선택을 덮어쓰지 않는다")
+        XCTAssertEqual(model.taskDraft.workDate, today, "사용자 업무일을 덮어쓰지 않는다")
+    }
+
     // MARK: - detach
 
     @MainActor

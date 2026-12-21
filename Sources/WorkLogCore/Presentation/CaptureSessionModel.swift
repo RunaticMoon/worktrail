@@ -129,16 +129,42 @@ import Observation
     /// 사용자가 ⌘2 등으로 해당 유형 탭에 가면 이어서 쓸 수 있다.
     /// 새 세션(두 일반 초안이 비어 있고 직전 저장 성공 후)이면 기존대로
     /// `startNewSession()`으로 두 초안을 기본값으로 되돌린다.
-    public func beginSession() {
+    ///
+    /// - Parameter defaultDate: 지정한 날짜 화면에서 기록을 시작할 때 넘긴다.
+    ///   비어 있는 일반 초안(`memoDraft`/`taskDraft`)의 업무일만 그 날짜로 맞춘다.
+    ///   사용자가 입력 중인 초안의 업무일은 절대 덮어쓰지 않는다.
+    public func beginSession(defaultDate: WorkDate? = nil) {
         if let environment { tab = environment.settings.defaultCaptureKind }
         if pendingNewSession && draftsEmpty {
             startNewSession()
+        }
+        if let defaultDate {
+            if isEmpty(memoDraft) { memoDraft.workDate = defaultDate }
+            if isEmpty(taskDraft) { taskDraft.workDate = defaultDate }
         }
         // 메인 화면에서 취소·재개한 업무도 다시 열자마자 후보에 반영한다.
         // 초안 본문과 명시적으로 선택한 대상은 그대로 둔다.
         memoDraft.reloadCandidates()
         taskDraft.reloadCandidates()
         pendingNewSession = false
+    }
+
+    /// 특정 업무의 진행 기록 입력으로 빠른 입력 패널을 준비한다.
+    ///
+    /// - 업무 탭을 선택하고, 저장되지 않은 업무 초안이 없으면 기존 업무 대상과
+    ///   진행 기록 추가 동작, `defaultDate`를 채운다.
+    /// - 업무 초안에 사용자 입력이 남아 있으면 덮어쓰지 않고 `false`를 반환한다.
+    /// - Secret 탭·값은 건드리지 않는다.
+    @discardableResult
+    public func prepareTaskActivity(taskId: String, defaultDate: WorkDate? = nil) -> Bool {
+        beginSession(defaultDate: defaultDate)
+        select(.task)
+        guard isEmpty(taskDraft) else { return false }
+        taskDraft.taskSelection = .existing(taskId)
+        taskDraft.taskAction = .addActivity
+        if let defaultDate { taskDraft.workDate = defaultDate }
+        taskDraft.reloadCandidates()
+        return true
     }
 
     /// 해당 유형 탭에 사용자가 이어 쓸 초안이 남아 있는지.

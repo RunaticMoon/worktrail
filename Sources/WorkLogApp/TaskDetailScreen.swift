@@ -12,6 +12,8 @@ import WorkLogCore
     var onEditorPresentationChanged: (Bool) -> Void = { _ in }
     var taskNames: [String: String] = [:]
     var onOpenTask: ((String) -> Void)? = nil
+    /// Opens the same task in its editable current state. Used from read-only `asOf` detail.
+    var onOpenCurrent: ((String) -> Void)? = nil
     var meetingRepository: WorkRepository? = nil
     var onOpenMeeting: ((MeetingLocalSearchHit) -> Void)? = nil
     @State private var editingProperties = false
@@ -54,9 +56,10 @@ import WorkLogCore
                 completionConfirmation
             } else {
                 if let date = model.asOf {
-                    AsOfDateBadge(dateLabel: date.iso)
-                    Text("읽기 전용입니다. 현재 상태는 업무 화면에서 관리합니다.")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { asOfBanner(date) }
+                        VStack(alignment: .leading, spacing: 8) { asOfBanner(date) }
+                    }
                 }
                 if let error = model.errorMessage { InlineNotice(message: error) }
                 if let notice = model.noticeMessage { Text(notice).font(.callout).foregroundStyle(.secondary) }
@@ -188,12 +191,25 @@ import WorkLogCore
         return false
     }
 
+    @ViewBuilder private func asOfBanner(_ date: WorkDate) -> some View {
+        AsOfDateBadge(dateLabel: date.iso)
+        Text("읽기 전용입니다. 현재 상태는 업무 화면에서 관리합니다.")
+            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+        if let onOpenCurrent, let taskId = model.detail?.task.id {
+            Button("현재 상태로 관리") { onOpenCurrent(taskId) }
+                .focusable()
+                .worklogKeyboardActivation { onOpenCurrent(taskId) }
+                .worklogHelp("이 업무의 현재 상태를 편집합니다")
+                .accessibilityIdentifier("task-detail-open-current")
+        }
+    }
+
     private func initializeSectionExpansion() {
         guard let detail = model.detail, initializedTaskID != detail.task.id else { return }
         initializedTaskID = detail.task.id
         // Apply defaults once per task, preserving the user's choices after saves.
         projectsExpanded = detail.projects.count <= 3
-        checklistExpanded = detail.checklist.count <= 3 || !model.checklistText.isEmpty
+        checklistExpanded = detail.checklist.count <= 5 || !model.checklistText.isEmpty
         evidenceExpanded = false
         activitiesExpanded = true
     }
@@ -263,6 +279,7 @@ import WorkLogCore
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Pinned footer outside the ScrollView so long checklists never push the actions below the fold.
             Divider()
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { completionActions }
@@ -276,10 +293,18 @@ import WorkLogCore
             .focusable()
             .worklogKeyboardActivation { model.cancelCompletion() }
             .worklogHelp("전체 완료를 취소하고 작성 중인 내용으로 돌아가기", keys: "Esc")
-        Button("남겨두고 업무 전체 완료") { model.complete(confirmRemaining: true) }
+        Button("남겨두고 업무 전체 완료") { confirmComplete() }
             .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
             .focusable()
-            .worklogKeyboardActivation { model.complete(confirmRemaining: true) }
+            .worklogKeyboardActivation { confirmComplete() }
+    }
+
+    /// Return can arrive through both the default-action shortcut and the focused button's
+    /// key handler; only the first confirmation while the prompt is open may complete the task.
+    private func confirmComplete() {
+        guard model.completionCheck != nil else { return }
+        model.complete(confirmRemaining: true)
     }
 
     @ViewBuilder private func taskStatus(_ detail: TaskDetail) -> some View {
@@ -523,11 +548,22 @@ import WorkLogCore
     }
 
     private func recordedTimeLabel(_ date: Date) -> String {
+        let formatter = Self.recordedTimeFormatter(for: model.workCalendar.timeZone)
+        return formatter.string(from: date)
+    }
+
+    /// Reuses one formatter per time zone instead of allocating one on every row render.
+    @MainActor private static var recordedTimeFormatters: [String: DateFormatter] = [:]
+
+    @MainActor private static func recordedTimeFormatter(for timeZone: TimeZone) -> DateFormatter {
+        let key = timeZone.identifier
+        if let cached = recordedTimeFormatters[key] { return cached }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ko_KR")
-        formatter.timeZone = model.workCalendar.timeZone
+        formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss z"
-        return formatter.string(from: date)
+        recordedTimeFormatters[key] = formatter
+        return formatter
     }
 
     private func evidence(_ detail: TaskDetail) -> some View {

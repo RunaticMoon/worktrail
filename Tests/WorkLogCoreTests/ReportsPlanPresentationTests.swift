@@ -492,6 +492,125 @@ final class ReportsPlanPresentationTests: XCTestCase {
         XCTAssertEqual(model.content, model.version?.content)
         XCTAssertNil(model.pendingRegeneration)
     }
+    @MainActor func testSubmissionWeekNavigationMovesByWeekAndReturnsToCurrentWeek() async throws {
+        let env = try environment(); let model = ReportsModel(environment: env)
+        XCTAssertEqual(model.today, monday)
+        XCTAssertEqual(model.currentSubmissionWeekStart, monday)
+        XCTAssertEqual(model.reportDate, monday)
+        XCTAssertTrue(model.isCurrentSubmissionWeek)
+
+        model.moveSubmissionWeek(by: 1)
+        let nextWeek = env.calendar.adding(days: 7, to: monday)
+        XCTAssertEqual(model.reportDate, nextWeek)
+        XCTAssertFalse(model.isCurrentSubmissionWeek)
+        XCTAssertEqual(model.submissionPeriods.plan.start, nextWeek, "보고 주는 항상 월요일 시작")
+
+        model.moveSubmissionWeek(by: -2)
+        XCTAssertEqual(model.reportDate, env.calendar.adding(days: -7, to: monday))
+        XCTAssertFalse(model.isCurrentSubmissionWeek)
+
+        model.selectCurrentSubmissionWeek()
+        XCTAssertEqual(model.reportDate, monday)
+        XCTAssertTrue(model.isCurrentSubmissionWeek)
+
+        // Off-week dates snap back to the Monday of their week.
+        model.reportDate = env.calendar.adding(days: 3, to: nextWeek)
+        XCTAssertFalse(model.isCurrentSubmissionWeek)
+        model.moveSubmissionWeek(by: 0)
+        XCTAssertEqual(model.reportDate, nextWeek)
+
+        // Unsaved edits lock period navigation.
+        await model.generate()
+        model.content = "저장하지 않은 수정"
+        XCTAssertTrue(model.hasChanges)
+        model.moveSubmissionWeek(by: 1)
+        model.selectCurrentSubmissionWeek()
+        XCTAssertEqual(model.reportDate, nextWeek, "저장 전 편집 중에는 기간을 바꾸지 않는다")
+    }
+
+    @MainActor func testPerformancePeriodNavigationByOffsetSelectsTodayAndYesterday() async throws {
+        let env = try environment(); let model = ReportsModel(environment: env)
+        model.family = .performance
+        XCTAssertEqual(model.performanceDate, monday)
+        XCTAssertEqual(model.today, monday)
+
+        model.periodType = .daily
+        model.movePerformancePeriod(by: 1)
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(days: 1, to: monday))
+        model.movePerformancePeriod(by: -2)
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(days: -1, to: monday))
+
+        model.periodType = .weekly
+        model.performanceDate = monday
+        model.movePerformancePeriod(by: 1)
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(days: 7, to: monday))
+        model.movePerformancePeriod(by: -1)
+        XCTAssertEqual(model.performanceDate, monday)
+
+        model.periodType = .monthly
+        model.performanceDate = prior
+        model.movePerformancePeriod(by: 1)
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(months: 1, to: prior))
+        model.movePerformancePeriod(by: -1)
+        XCTAssertEqual(model.performanceDate, prior)
+
+        model.periodType = .quarterly
+        model.performanceDate = prior
+        model.movePerformancePeriod(by: 1)
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(months: 3, to: prior))
+        model.movePerformancePeriod(by: -1)
+        XCTAssertEqual(model.performanceDate, prior)
+
+        model.periodType = .daily
+        model.selectPerformanceYesterday()
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(days: -1, to: monday))
+        model.selectPerformanceToday()
+        XCTAssertEqual(model.performanceDate, monday)
+        XCTAssertNil(model.evaluationPeriodId)
+
+        // Evaluation periods keep their own picker; offset navigation does nothing.
+        model.evaluationStart = prior; model.evaluationEnd = monday
+        model.proposeEvaluation(); model.createEvaluation()
+        let periodId = try XCTUnwrap(model.evaluationPeriodId)
+        let before = model.performanceDate
+        model.movePerformancePeriod(by: 1)
+        XCTAssertEqual(model.performanceDate, before, "평가 기간 선택 중에는 기간 이동을 하지 않는다")
+        XCTAssertEqual(model.evaluationPeriodId, periodId)
+
+        // Today/yesterday selection leaves evaluation-period mode.
+        model.selectPerformanceYesterday()
+        XCTAssertNil(model.evaluationPeriodId)
+        XCTAssertEqual(model.performanceDate, env.calendar.adding(days: -1, to: monday))
+    }
+
+    @MainActor func testPlanBulkSelectionHelpers() async throws {
+        let env = try environment()
+        _ = try env.tasks.createTask(title: "후보 하나", initialStatus: .inProgress, workDate: prior)
+        _ = try env.tasks.createTask(title: "후보 둘", initialStatus: .inProgress, workDate: prior)
+        let model = PlanModel(environment: env)
+        model.load()
+        XCTAssertFalse(model.allCandidatesChecked, "후보가 없으면 false")
+        model.checkAllCandidates()
+        XCTAssertTrue(model.checkedIds.isEmpty, "후보가 없으면 아무것도 선택하지 않는다")
+        model.generateCandidates()
+        XCTAssertEqual(model.candidates.count, 2)
+        XCTAssertFalse(model.allCandidatesChecked)
+
+        model.checkAllCandidates()
+        XCTAssertTrue(model.allCandidatesChecked)
+        XCTAssertEqual(model.checkedIds, Set(model.candidates.map(\.id)))
+
+        model.clearCheckedCandidates()
+        XCTAssertTrue(model.checkedIds.isEmpty)
+        XCTAssertFalse(model.allCandidatesChecked)
+
+        // Partial selection is not "all checked".
+        model.check(try XCTUnwrap(model.candidates.first?.id), selected: true)
+        XCTAssertFalse(model.allCandidatesChecked)
+        model.checkAllCandidates()
+        XCTAssertTrue(model.allCandidatesChecked)
+    }
+
     @MainActor func testSubmissionInclusionIsExplicitAndDoesNotChangeTask() async throws {
         let env = try environment()
         let task = try env.tasks.createTask(title: "보고에서 제외할 업무", initialStatus: .inProgress, workDate: prior)

@@ -142,9 +142,13 @@ import WorkLogCore
                         }
                         .padding(.vertical, 4)
                         .tag(item.id)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture(count: 2).onEnded {
+                            if item.latestVersion != nil { onOpen(item.id) }
+                        })
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(item.periodLabel), \(item.familyLabel), \(item.stateLabel), \(item.versionCount)개 버전")
-                        .accessibilityHint(item.latestVersion == nil ? "저장된 본문이 없습니다" : "선택하면 본문 표시, Return으로 편집 화면에서 열기")
+                        .accessibilityHint(item.latestVersion == nil ? "저장된 본문이 없습니다" : "선택하면 본문 표시, Return 또는 더블클릭으로 편집 화면에서 열기")
                         .accessibilityAction(named: Text("편집 화면에서 열기")) {
                             if item.latestVersion != nil { onOpen(item.id) }
                         }
@@ -175,6 +179,10 @@ import WorkLogCore
         StatusBadge(label: item.stateLabel,
             systemImage: item.latestVersion?.state == .confirmed ? "checkmark.seal" : "doc.text",
             tone: item.latestVersion?.state == .confirmed ? .success : .neutral)
+        // A newer draft/edit can sit above the confirmed version; keep that fact visible.
+        if let confirmed = item.confirmedVersion, item.latestVersion?.state != .confirmed {
+            StatusBadge(label: "확정 v\(confirmed.version)", systemImage: "checkmark.seal", tone: .success)
+        }
     }
 
     @ViewBuilder private var reportDetail: some View {
@@ -192,7 +200,7 @@ import WorkLogCore
                         VStack(alignment: .leading, spacing: 8) { detailActions(item) }
                     }
                     if let copyMessage {
-                        Text(copyMessage).font(.callout).foregroundStyle(.secondary)
+                        InlineNotice(message: copyMessage)
                     }
                     Divider()
                     if let content = model.selectedContent, !content.isEmpty {

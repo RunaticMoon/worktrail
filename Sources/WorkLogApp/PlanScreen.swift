@@ -91,6 +91,15 @@ struct PlanScreen: View {
             .worklogHelp("지난주 미완료·이번 주 마감 업무에서 후보 생성")
         Button("다시 불러오기") { model.load() }.disabled(model.isLoading)
             .worklogHelp("저장한 계획과 후보 다시 불러오기")
+        if !model.candidates.isEmpty {
+            Button(model.allCandidatesChecked ? "선택 해제" : "전체 선택") {
+                if model.allCandidatesChecked { model.clearCheckedCandidates() }
+                else { model.checkAllCandidates() }
+            }
+            .disabled(model.isLoading)
+            .worklogHelp(model.allCandidatesChecked ? "선택한 후보 모두 해제" : "모든 후보 선택")
+            .accessibilityLabel(model.allCandidatesChecked ? "후보 선택 해제" : "후보 전체 선택")
+        }
     }
     private var confirmAction: some View {
         Button("선택한 \(model.checkedIds.count)개 계획 확정") { model.confirmChecked() }
@@ -125,11 +134,25 @@ struct PlanScreen: View {
                             Text(scopeTitle(item) + (item.candidateReason.map { " · \($0)" } ?? ""))
                                 .font(.caption).foregroundStyle(WorkLogTheme.muted)
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                        Button(editingIds.contains(item.id) ? "편집 접기" : "문구·포함 수정") {
-                            if editingIds.contains(item.id) { editingIds.remove(item.id) }
-                            else { editingIds.insert(item.id) }
-                        }.controlSize(.small)
-                            .accessibilityLabel("\(model.title(for: item)) 계획 문구와 포함 여부 수정")
+                        // Direct one-click actions; expanding a row is only needed to edit the label.
+                        HStack(spacing: 6) {
+                            if item.state == .confirmed {
+                                Button("확정 해제") { model.unconfirm(item.id) }
+                                    .controlSize(.small)
+                                    .accessibilityLabel("\(model.title(for: item)) 확정 해제")
+                                    .worklogHelp("후보로 되돌리기 · 업무 상태는 유지")
+                            }
+                            Button("제외") { model.exclude(item.id) }
+                                .controlSize(.small)
+                                .accessibilityLabel("\(model.title(for: item)) 계획에서 제외")
+                                .worklogHelp("계획에서만 제외 · 업무는 유지")
+                            Button(editingIds.contains(item.id) ? "편집 접기" : "문구·포함 수정") {
+                                if editingIds.contains(item.id) { editingIds.remove(item.id) }
+                                else { editingIds.insert(item.id) }
+                            }.controlSize(.small)
+                                .accessibilityLabel("\(model.title(for: item)) 계획 문구와 포함 여부 수정")
+                        }
+                        .disabled(model.isLoading)
                     }
                     if editingIds.contains(item.id) {
                         TextField("계획 문구 (선택)", text: Binding(get: { model.labels[item.id] ?? "" }, set: { model.labels[item.id] = $0 }), axis: .vertical)
@@ -149,12 +172,6 @@ struct PlanScreen: View {
             .disabled((model.labels[item.id] ?? "") == (item.label ?? "") || model.isLoading)
             .accessibilityLabel("\(model.title(for: item)) 계획 문구 저장")
             .worklogHelp("이 계획 항목의 문구 저장")
-        if item.state == .confirmed {
-            Button("확정 해제") { model.unconfirm(item.id) }
-                .accessibilityLabel("\(model.title(for: item)) 확정 해제").worklogHelp("후보로 되돌리기 · 업무 상태는 유지")
-        }
-        Button("계획에서 제외") { model.exclude(item.id) }
-            .accessibilityLabel("\(model.title(for: item)) 계획에서 제외").worklogHelp("계획에서만 제외 · 업무는 유지")
     }
     private func scopeTitle(_ item: WeekPlanItem) -> String {
         switch item.scopeType {

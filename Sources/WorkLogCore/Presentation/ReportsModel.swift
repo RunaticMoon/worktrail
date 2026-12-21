@@ -120,6 +120,51 @@ import Observation
     public var submissionPeriods: (previous: DateRange, plan: DateRange) {
         environment.periods.submissionWeek(reportDate: reportDate)
     }
+    /// 주입된 시계·달력 기준 오늘 날짜. `Date()`를 직접 호출하지 않는다.
+    public var today: WorkDate { environment.calendar.workDate(of: environment.options.clock.now()) }
+    /// 오늘이 속한 주의 월요일(ISO 주 시작).
+    public var currentSubmissionWeekStart: WorkDate { environment.periods.weekStart(containing: today) }
+    /// 보고 주가 이번 주인지. 기간 이동 버튼의 활성 상태에 쓴다.
+    public var isCurrentSubmissionWeek: Bool {
+        environment.periods.weekStart(containing: reportDate) == currentSubmissionWeekStart
+    }
+    /// 주간보고 기간을 주 단위로 이동한다. 주 시작일은 항상 월요일로 맞춘다.
+    public func moveSubmissionWeek(by weeks: Int) {
+        guard !isGenerating, !hasChanges else { return }
+        reportDate = environment.calendar.adding(days: weeks * 7,
+                                                 to: environment.periods.weekStart(containing: reportDate))
+    }
+    /// 주간보고 기간을 이번 주로 되돌린다.
+    public func selectCurrentSubmissionWeek() {
+        guard !isGenerating, !hasChanges else { return }
+        reportDate = currentSubmissionWeekStart
+    }
+    /// 성과자료 기준일을 기간 유형 경계만큼 이동한다. 평가 기간 선택 중에는 이동하지 않는다.
+    public func movePerformancePeriod(by offset: Int) {
+        guard !isGenerating, !hasChanges, evaluationPeriodId == nil else { return }
+        switch periodType {
+        case .daily: performanceDate = environment.calendar.adding(days: offset, to: performanceDate)
+        case .weekly: performanceDate = environment.calendar.adding(days: offset * 7, to: performanceDate)
+        case .monthly: performanceDate = environment.calendar.adding(months: offset, to: performanceDate)
+        case .quarterly: performanceDate = environment.calendar.adding(months: offset * 3, to: performanceDate)
+        case .yearly: return
+        }
+        loadSelection()
+    }
+    /// 성과자료 기준일을 오늘로 되돌린다.
+    public func selectPerformanceToday() {
+        guard !isGenerating, !hasChanges else { return }
+        evaluationPeriodId = nil
+        performanceDate = today
+        loadSelection()
+    }
+    /// 성과자료 기준일을 어제로 되돌린다.
+    public func selectPerformanceYesterday() {
+        guard !isGenerating, !hasChanges else { return }
+        evaluationPeriodId = nil
+        performanceDate = environment.calendar.adding(days: -1, to: today)
+        loadSelection()
+    }
     /// Reloads the report lists; a user-initiated reload discards a deferred version request.
     public func load() {
         pendingVersionId = nil

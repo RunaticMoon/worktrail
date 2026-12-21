@@ -28,8 +28,7 @@ import WorkLogCore
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(isEditing ? "\(model.recordLabel) 편집" :
-                    (model.importedActivity == nil ? "메모와 업무 연결" : "\(model.recordLabel) · 업무 연결")).font(.title2)
+                Text(isEditing ? "\(model.recordLabel) 편집" : model.recordLabel).font(.title2)
                 Spacer()
                 if onSaved != nil, model.memo != nil {
                     if isEditing {
@@ -49,6 +48,7 @@ import WorkLogCore
                     set: { draftDate = model.workCalendar.workDate(of: $0) }), displayedComponents: .date)
                     .environment(\.calendar, model.workCalendar.calendar)
                     .environment(\.timeZone, model.workCalendar.timeZone)
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
                 DisclosureGroup("프로젝트 다중 선택 · \(draftProjects.count)개") {
                     ScrollView {
                         ForEach(model.projects) { project in
@@ -98,6 +98,8 @@ import WorkLogCore
                     }
                     Text("일반 관련 기록 \(model.relatedLinkCount)개 · 아래 업무 연결은 보고서 근거 승인입니다.")
                         .font(.callout).foregroundStyle(.secondary)
+                    Divider()
+                    Text("보고서 근거 연결").font(.headline)
                     TextField("근거로 연결할 기존 업무 검색", text: $taskQuery)
                     if !taskQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ForEach(model.tasks.filter { $0.title.localizedCaseInsensitiveContains(taskQuery) }) { task in

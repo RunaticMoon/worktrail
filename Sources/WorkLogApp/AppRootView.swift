@@ -114,6 +114,7 @@ struct AppRootView: View {
                             onDiscardInputAndNavigate: controller.discardInputAndNavigateTask,
                             onEditorPresentationChanged: controller.setTaskEditorPresented,
                             taskNames: taskNames, onOpenTask: { controller.openTask($0, asOf: detail.asOf) },
+                            onOpenCurrent: { controller.openTask($0, asOf: nil) },
                             meetingRepository: environment.repo, onOpenMeeting: { hit in
                                 controller.closeTask()
                                 controller.openMeeting(hit)
@@ -169,8 +170,13 @@ struct AppRootView: View {
                         .accessibilityLabel("안내 닫기").worklogHelp("안내 닫기")
                 }.padding(12)
             }
-            if let message = controller.taskNotifications?.errorMessage {
-                InlineNotice(message: message).padding(12)
+            if let notifications = controller.taskNotifications, let message = notifications.errorMessage {
+                HStack(alignment: .top, spacing: 8) {
+                    InlineNotice(message: message)
+                    Button { notifications.dismissError() } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("알림 안내 닫기").worklogHelp("알림 안내 닫기")
+                }.padding(12)
             }
             GeometryReader { viewport in
                 destination(environment)
@@ -264,17 +270,25 @@ struct AppRootView: View {
                     onCapture: { controller.showCapture() }, onMemo: { controller.openMemo($0) }, onTask: { id in
                         let asOf: WorkDate? = day.box?.isPast == true ? day.selectedDate : nil
                         controller.openTask(id, asOf: asOf)
-                    }, projectNames: Dictionary(uniqueKeysWithValues: (controller.projects?.projects ?? []).map { ($0.id, $0.name) }),
+                    },
+                    onCaptureForDate: { controller.showCapture(defaultDate: $0) },
+                    onAddTaskActivity: { taskId, date in controller.showTaskActivityCapture(taskId: taskId, defaultDate: date) },
+                    onOpenWeeklyReport: { controller.openWeeklyReport(containing: $0) },
+                    onOpenDailyPerformance: { controller.openDailyPerformance(on: $0) },
+                    projectNames: Dictionary(uniqueKeysWithValues: (controller.projects?.projects ?? []).map { ($0.id, $0.name) }),
                     detailDismissalRevision: detailDismissalRevision)
             }
         case .tasks:
             if let tasks = controller.taskList {
                 TaskListScreen(model: tasks, onOpen: { controller.openTask($0) }, onCapture: { controller.showTaskCapture() },
+                    onAddActivity: { controller.showTaskActivityCapture(taskId: $0) },
+                    onQuickStatus: { taskId, status in controller.quickChangeTaskStatus(taskId: taskId, to: status) },
                     detailDismissalRevision: detailDismissalRevision)
             }
         case .projects:
             if let projects = controller.projects {
                 ProjectsScreen(model: projects, calendar: environment.calendar,
+                    clock: environment.options.clock,
                     onOpen: { controller.openTask($0) }, onCapture: { controller.showTaskCapture() },
                     onProjectCreated: { controller.refresh() },
                     relatedMeetings: controller.meetings?.rows ?? [],
@@ -297,12 +311,14 @@ struct AppRootView: View {
         case .weekly:
             if let reports = controller.reportModel, let plan = controller.plan, let quiz = controller.quiz {
                 WeeklyReportScreen(model: reports, plan: plan, quiz: quiz, calendar: environment.calendar,
-                    onManageTemplates: { controller.route = .settings })
+                    onManageTemplates: { controller.route = .settings },
+                    onOpenOtherFamily: { family, date in controller.openOtherReportFamily(family, containing: date) })
             }
         case .performance:
             if let reports = controller.performanceReports {
                 PerformanceReportScreen(model: reports, calendar: environment.calendar,
-                    onManageTemplates: { controller.route = .settings })
+                    onManageTemplates: { controller.route = .settings },
+                    onOpenOtherFamily: { family, date in controller.openOtherReportFamily(family, containing: date) })
             }
         case .reportLibrary:
             if let library = controller.reportLibrary {
