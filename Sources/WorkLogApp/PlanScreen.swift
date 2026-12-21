@@ -73,13 +73,15 @@ struct PlanScreen: View {
             if !model.excluded.isEmpty {
                 DisclosureGroup("제외한 항목 \(model.excluded.count)개") {
                     ForEach(model.excluded) { item in
-                        HStack {
-                            Label("\(model.title(for: item)) · \(item.label ?? scopeTitle(item))", systemImage: "minus.circle")
-                                .foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("후보로 되돌리기") { model.restore(item.id); candidatesExpanded = true }
-                                .accessibilityLabel("\(model.title(for: item)) \(scopeTitle(item)) 후보로 되돌리기")
-                                .accessibilityIdentifier("plan-restore-\(item.id)")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                excludedLabel(item).frame(minWidth: 240, maxWidth: .infinity, alignment: .leading)
+                                restoreButton(item).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 6) {
+                                excludedLabel(item).frame(maxWidth: .infinity, alignment: .leading)
+                                restoreButton(item)
+                            }
                         }.padding(.vertical, 4)
                     }
                 }
@@ -117,42 +119,15 @@ struct PlanScreen: View {
             }
             ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if item.state == .candidate {
-                                Toggle(model.title(for: item), isOn: Binding(get: { model.checkedIds.contains(item.id) },
-                                    set: { model.check(item.id, selected: $0) }))
-                                    .toggleStyle(.checkbox)
-                                    .accessibilityHint("후보를 선택한 뒤 계획 확정 버튼을 누르면 보고서의 예정에 포함됩니다.")
-                            } else {
-                                Label(model.title(for: item), systemImage: "checkmark")
-                                    .font(.body.weight(.medium))
-                            }
-                            if let label = item.label, !label.isEmpty, !editingIds.contains(item.id) {
-                                Text(label).font(.body).textSelection(.enabled)
-                            }
-                            Text(scopeTitle(item) + (item.candidateReason.map { " · \($0)" } ?? ""))
-                                .font(.caption).foregroundStyle(WorkLogTheme.muted)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        // Direct one-click actions; expanding a row is only needed to edit the label.
-                        HStack(spacing: 6) {
-                            if item.state == .confirmed {
-                                Button("확정 해제") { model.unconfirm(item.id) }
-                                    .controlSize(.small)
-                                    .accessibilityLabel("\(model.title(for: item)) 확정 해제")
-                                    .worklogHelp("후보로 되돌리기 · 업무 상태는 유지")
-                            }
-                            Button("제외") { model.exclude(item.id) }
-                                .controlSize(.small)
-                                .accessibilityLabel("\(model.title(for: item)) 계획에서 제외")
-                                .worklogHelp("계획에서만 제외 · 업무는 유지")
-                            Button(editingIds.contains(item.id) ? "편집 접기" : "문구·포함 수정") {
-                                if editingIds.contains(item.id) { editingIds.remove(item.id) }
-                                else { editingIds.insert(item.id) }
-                            }.controlSize(.small)
-                                .accessibilityLabel("\(model.title(for: item)) 계획 문구와 포함 여부 수정")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 12) {
+                            itemSummary(item).frame(minWidth: 260, maxWidth: .infinity, alignment: .leading)
+                            rowButtons(item).fixedSize()
                         }
-                        .disabled(model.isLoading)
+                        VStack(alignment: .leading, spacing: 8) {
+                            itemSummary(item).frame(maxWidth: .infinity, alignment: .leading)
+                            rowButtons(item)
+                        }
                     }
                     if editingIds.contains(item.id) {
                         TextField("계획 문구 (선택)", text: Binding(get: { model.labels[item.id] ?? "" }, set: { model.labels[item.id] = $0 }), axis: .vertical)
@@ -172,6 +147,57 @@ struct PlanScreen: View {
             .disabled((model.labels[item.id] ?? "") == (item.label ?? "") || model.isLoading)
             .accessibilityLabel("\(model.title(for: item)) 계획 문구 저장")
             .worklogHelp("이 계획 항목의 문구 저장")
+    }
+    @ViewBuilder private func itemSummary(_ item: WeekPlanItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if item.state == .candidate {
+                Toggle(model.title(for: item), isOn: Binding(get: { model.checkedIds.contains(item.id) },
+                    set: { model.check(item.id, selected: $0) }))
+                    .toggleStyle(.checkbox)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHint("후보를 선택한 뒤 계획 확정 버튼을 누르면 보고서의 예정에 포함됩니다.")
+            } else {
+                Label(model.title(for: item), systemImage: "checkmark")
+                    .font(.body.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let label = item.label, !label.isEmpty, !editingIds.contains(item.id) {
+                Text(label).font(.body).textSelection(.enabled)
+            }
+            Text(scopeTitle(item) + (item.candidateReason.map { " · \($0)" } ?? ""))
+                .font(.caption).foregroundStyle(WorkLogTheme.muted)
+        }
+    }
+    // Direct one-click actions; expanding a row is only needed to edit the label.
+    private func rowButtons(_ item: WeekPlanItem) -> some View {
+        HStack(spacing: 6) {
+            if item.state == .confirmed {
+                Button("확정 해제") { model.unconfirm(item.id) }
+                    .controlSize(.small)
+                    .accessibilityLabel("\(model.title(for: item)) 확정 해제")
+                    .worklogHelp("후보로 되돌리기 · 업무 상태는 유지")
+            }
+            Button("제외") { model.exclude(item.id) }
+                .controlSize(.small)
+                .accessibilityLabel("\(model.title(for: item)) 계획에서 제외")
+                .worklogHelp("계획에서만 제외 · 업무는 유지")
+            Button(editingIds.contains(item.id) ? "편집 접기" : "문구·포함 수정") {
+                if editingIds.contains(item.id) { editingIds.remove(item.id) }
+                else { editingIds.insert(item.id) }
+            }.controlSize(.small)
+                .accessibilityLabel("\(model.title(for: item)) 계획 문구와 포함 여부 수정")
+                .worklogHelp("계획 문구 입력창 열기 또는 닫기")
+        }
+        .disabled(model.isLoading)
+    }
+    private func excludedLabel(_ item: WeekPlanItem) -> some View {
+        Label("\(model.title(for: item)) · \(item.label ?? scopeTitle(item))", systemImage: "minus.circle")
+            .foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
+    }
+    private func restoreButton(_ item: WeekPlanItem) -> some View {
+        Button("후보로 되돌리기") { model.restore(item.id); candidatesExpanded = true }
+            .accessibilityLabel("\(model.title(for: item)) \(scopeTitle(item)) 후보로 되돌리기")
+            .accessibilityIdentifier("plan-restore-\(item.id)")
     }
     private func scopeTitle(_ item: WeekPlanItem) -> String {
         switch item.scopeType {
