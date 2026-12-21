@@ -77,6 +77,8 @@ private struct ReportWorkspace: View {
     @State private var quizExpanded = false
     @State private var writingOptionsExpanded = false
     @State private var inclusionExpanded = false
+    @State private var reviewChecklistExpanded = false
+    @State private var previewMode: DocumentDisplayMode = .preview
     @State private var isEditing = false
     @FocusState private var editorFocused: Bool
     @FocusState private var generateFocused: Bool
@@ -111,6 +113,13 @@ private struct ReportWorkspace: View {
                                     HStack(spacing: 8) { reportActions; topGenerationButton }
                                 }
                             }
+                            if let hint = model.nextActionHint {
+                                Text(hint)
+                                    .font(.caption)
+                                    .foregroundStyle(WorkLogTheme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("reports-next-action-hint")
+                            }
                         }
                     }
                 }
@@ -144,6 +153,11 @@ private struct ReportWorkspace: View {
                             Divider()
                             generationControls
                             templateControls
+                            Text("단축키 · ⌘[ / ⌘] 기간 이동 · ⌘E 편집 · ⌘S 저장 · ⇧⌘C 복사 · ⇧⌘R 새 초안")
+                                .font(.caption)
+                                .foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityLabel("단축키: 기간 이동 Command 여는 대괄호 또는 닫는 대괄호, 편집 Command E, 저장 Command S, 복사 Shift Command C, 새 초안 Shift Command R")
                         }
                     }
                     .frame(maxWidth: 1120, alignment: .leading)
@@ -175,7 +189,10 @@ private struct ReportWorkspace: View {
             // New drafts open as documents; saving an edited version keeps the editor open.
             if model.version?.state == .draft { isEditing = false }
         }
-        .onChange(of: model.report?.id) { _, _ in isEditing = false }
+        .onChange(of: model.report?.id) { _, _ in
+            isEditing = false
+            previewMode = .preview
+        }
         .onChange(of: model.canEdit) { _, canEdit in
             if !canEdit && !model.isGenerating { isEditing = false }
         }
@@ -226,6 +243,9 @@ private struct ReportWorkspace: View {
     @ViewBuilder private var weeklySupport: some View {
         if isWeekly, let plan, let quiz {
             Divider()
+            if let review = model.submissionReview {
+                submissionReviewSection(review, plan: plan)
+            }
             SectionDisclosure(title: "이번 주 계획 검토",
                               summary: "확정 \(plan.confirmed.count) · 후보 \(plan.candidates.count)",
                               isExpanded: $planExpanded) {
@@ -241,6 +261,84 @@ private struct ReportWorkspace: View {
             }
             .accessibilityIdentifier("reports-quiz-disclosure")
         }
+    }
+
+    private func submissionReviewSection(_ review: SubmissionReviewSummary, plan: PlanModel) -> some View {
+        let planUnconfirmed = plan.confirmed.isEmpty && !plan.candidates.isEmpty
+        let summary: String
+        if review.hasIssues && planUnconfirmed {
+            summary = "확인 필요 \(review.issueCount)건 · 계획 미확정"
+        } else if review.hasIssues {
+            summary = "확인 필요 \(review.issueCount)건"
+        } else if planUnconfirmed {
+            summary = "계획 미확정"
+        } else {
+            summary = "누락 항목 없음"
+        }
+        return SectionDisclosure(title: "제출 전 점검", summary: summary,
+                                 isExpanded: $reviewChecklistExpanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let delta = review.previousWeekDelta {
+                    Text("지난주 대비 · 완료 \(delta.completedCount) (\(formatDelta(delta.completedDelta))) · 진행 \(delta.inProgressCount) (\(formatDelta(delta.inProgressDelta))) · 예정 \(delta.plannedCount) (\(formatDelta(delta.plannedDelta)))")
+                        .font(.callout).monospacedDigit().foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                reviewIssueGroup(title: "근거(진행 기록) 없는 실적 항목", items: review.itemsWithoutEvidenceTitles)
+                reviewIssueGroup(title: "상태 변화·기록 없이 진행 중", items: review.staleInProgressTaskTitles)
+                reviewIssueGroup(title: "마감 지난 미완료 업무", items: review.overdueTaskTitles)
+                if planUnconfirmed {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            unconfirmedPlanNotice(plan)
+                            Spacer(minLength: 8)
+                            expandPlanButton
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            unconfirmedPlanNotice(plan)
+                            expandPlanButton
+                        }
+                    }
+                }
+                if !review.hasIssues && !planUnconfirmed {
+                    Text("근거 누락, 방치된 진행 업무, 마감 초과 업무가 없습니다.")
+                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityIdentifier("reports-submission-review-disclosure")
+    }
+
+    private func reviewIssueGroup(title: String, items: [String]) -> some View {
+        Group {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(title) (\(items.count))").font(.callout.weight(.medium))
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        Text("• \(item)").font(.callout).foregroundStyle(WorkLogTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func unconfirmedPlanNotice(_ plan: PlanModel) -> some View {
+        Text("이번 주 확정 계획이 없습니다. 후보 \(plan.candidates.count)개를 검토해 확정할 수 있습니다.")
+            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var expandPlanButton: some View {
+        Button("이번 주 계획 펼치기") { planExpanded = true }
+            .buttonStyle(.bordered)
+    }
+
+    private func formatDelta(_ value: Int) -> String {
+        if value > 0 { return "+\(value)" }
+        if value < 0 { return "−\(-value)" }
+        return "±0"
     }
 
     private var submissionControls: some View {
@@ -260,6 +358,7 @@ private struct ReportWorkspace: View {
             Button { moveSubmissionWeek(by: -1) } label: {
                 Label("이전 주", systemImage: "chevron.left")
             }
+            .labelStyle(.iconOnly)
             .accessibilityLabel("이전 주")
             .worklogHelp("이전 주의 주간보고 보기", keys: "⌘[")
             .disabled(selectionLocked || isPreparingScreen)
@@ -274,6 +373,7 @@ private struct ReportWorkspace: View {
             Button { moveSubmissionWeek(by: 1) } label: {
                 Label("다음 주", systemImage: "chevron.right")
             }
+            .labelStyle(.iconOnly)
             .accessibilityLabel("다음 주")
             .worklogHelp("다음 주의 주간보고 보기", keys: "⌘]")
             .disabled(selectionLocked || isPreparingScreen)
@@ -321,8 +421,26 @@ private struct ReportWorkspace: View {
                     .disabled(!model.isAIAvailable || model.isGenerating)
                     .worklogHelp("다음 초안을 AI로 다시 작성")
                 if !model.isAIAvailable {
-                    Text("AI 연결 없음 · 기록 기반 초안을 사용할 수 있습니다.")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text("AI에 연결되어 있지 않습니다 · 기록 기반 초안을 사용합니다.")
+                                .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let onManageTemplates {
+                                Button("설정에서 연결", action: onManageTemplates)
+                                    .worklogHelp("설정에서 AI 연결 구성하기")
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("AI에 연결되어 있지 않습니다 · 기록 기반 초안을 사용합니다.")
+                                .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let onManageTemplates {
+                                Button("설정에서 연결", action: onManageTemplates)
+                                    .worklogHelp("설정에서 AI 연결 구성하기")
+                            }
+                        }
+                    }
                 }
                 if let version = model.version {
                     Text("작성: \(version.generator == "deterministic" ? "기록 기반" : "AI 초안")" + (version.aiModel.map { " · \($0)" } ?? ""))
@@ -350,6 +468,15 @@ private struct ReportWorkspace: View {
                     Label("저장하지 않은 변경 · 저장 후 확정할 수 있습니다", systemImage: "pencil.circle")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
                 }
+                // Copy and confirm feedback sits above the body so it stays visible without scrolling.
+                if let status = model.statusMessage {
+                    Label(status, systemImage: "checkmark.circle").font(.callout)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityLabel(status)
+                }
+                if copyFailed {
+                    RecoveryNotice(failed: "보고서를 복사하지 못했습니다.", preserved: "현재 본문과 확정 상태는 그대로입니다.",
+                                   retryTitle: "다시 복사", retry: { copyReport() })
+                }
                 if model.canEdit && isEditing {
                     TextEditor(text: $model.content)
                         .focused($editorFocused)
@@ -371,14 +498,6 @@ private struct ReportWorkspace: View {
                 }
                 if let reason = model.readOnlyReason {
                     Label(reason, systemImage: "lock").font(.callout).foregroundStyle(WorkLogTheme.muted)
-                }
-                if let status = model.statusMessage {
-                    Label(status, systemImage: "checkmark.circle").font(.callout)
-                        .fixedSize(horizontal: false, vertical: true).accessibilityLabel(status)
-                }
-                if copyFailed {
-                    RecoveryNotice(failed: "보고서를 복사하지 못했습니다.", preserved: "현재 본문과 확정 상태는 그대로입니다.",
-                                   retryTitle: "다시 복사", retry: { copyReport() })
                 }
                 if model.isStale { staleBanner }
             } else if !model.isGenerating && model.errorMessage == nil {
@@ -430,7 +549,22 @@ private struct ReportWorkspace: View {
                 .font(.system(size: 14)).foregroundStyle(WorkLogTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if isWeekly {
-            SubmissionReportRichView(text: model.content)
+            VStack(alignment: .leading, spacing: 12) {
+                if previewMode == .preview {
+                    SubmissionReportRichView(text: model.content)
+                } else {
+                    Text(model.content)
+                        .font(.system(size: 14, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("주간보고 복사 원문")
+                        .accessibilityIdentifier("weekly-report-plain-text")
+                }
+                DocumentModeToggle(mode: $previewMode,
+                                   accessibilityIdentifier: "weekly-report-display-mode",
+                                   help: "미리보기는 주간보고 서식을 표시하고, 텍스트는 클립보드에 복사되는 원문을 표시합니다.")
+            }
         } else {
             MarkdownDocumentView(markdown: model.content, accessibilityIdentifier: "performance-report-body")
                 .id(model.version?.id)
@@ -438,12 +572,28 @@ private struct ReportWorkspace: View {
     }
 
     @ViewBuilder private func versionControls(_ version: ReportVersion) -> some View {
-        Picker("버전", selection: Binding(get: { version.id }, set: {
-            isEditing = false
-            model.selectVersion($0)
-        })) {
-            ForEach(model.versions) { row in Text("v\(row.version) · \(stateTitle(row.state))").tag(row.id) }
-        }.frame(width: 150).disabled(selectionLocked)
+        HStack(spacing: 8) {
+            Picker("버전", selection: Binding(get: { version.id }, set: {
+                isEditing = false
+                model.selectVersion($0)
+            })) {
+                ForEach(model.versions) { row in Text("v\(row.version) · \(stateTitle(row.state))").tag(row.id) }
+            }.frame(width: 150).disabled(selectionLocked)
+            versionBadge(version.state)
+        }
+    }
+
+    private func versionBadge(_ state: ReportVersionState) -> StatusBadge {
+        switch state {
+        case .draft:
+            return StatusBadge(label: "초안", systemImage: "doc.text", tone: .info)
+        case .edited:
+            return StatusBadge(label: "수정본", systemImage: "pencil.circle", tone: .warning)
+        case .confirmed:
+            return StatusBadge(label: "확정본", systemImage: "checkmark.seal", tone: .success)
+        case .superseded:
+            return StatusBadge(label: "이전 버전", systemImage: "clock.arrow.circlepath", tone: .neutral)
+        }
     }
 
     private var reportActions: some View {
@@ -460,6 +610,7 @@ private struct ReportWorkspace: View {
         Button("본문 복사") { copyReport() }
             .keyboardShortcut("c", modifiers: [.command, .shift])
             .buttonStyle(.borderedProminent).worklogHelp("현재 본문 복사 · 제출 상태는 바뀌지 않습니다", keys: "⇧⌘C")
+            .disabled(model.content.isEmpty)
         Button(model.canCreateRevision ? "이 본문으로 새 수정본 만들기 ⌘E" : "편집 ⌘E", action: focusContent)
             .focusable().worklogKeyboardActivation(focusContent).disabled(!model.canEdit && !model.canCreateRevision)
             .accessibilityIdentifier("reports-edit")
@@ -511,8 +662,20 @@ private struct ReportWorkspace: View {
     }
 
     private func regenerationNotice(_ pending: ReportVersion) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
+        let diff = model.pendingDiff
+        let added = diff.filter { $0.kind == .added }.count
+        let removed = diff.filter { $0.kind == .removed }.count
+        return VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
+                    diffSummaryText(added: added, removed: removed).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
+                    diffSummaryText(added: added, removed: removed).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Text("현재 본문은 유지됩니다. 닫아도 새 초안은 버전 목록에 남습니다.").font(.callout)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { pendingActions }
@@ -521,8 +684,15 @@ private struct ReportWorkspace: View {
             if model.hasChanges {
                 Text("새 초안을 적용하려면 현재 편집 내용을 먼저 저장하거나 되돌리세요.").font(.callout)
             }
-            if comparisonExpanded { ReportDiffView(pendingDiff: model.pendingDiff) }
-        }.padding(.vertical, 8)
+            if comparisonExpanded { ReportDiffView(pendingDiff: diff) }
+        }.frame(maxWidth: .infinity, alignment: .leading).worklogCard()
+    }
+
+    private func diffSummaryText(added: Int, removed: Int) -> some View {
+        Text(added == 0 && removed == 0 ? "본문 내용 변경 없음" : "추가 +\(added)줄 · 삭제 −\(removed)줄")
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(WorkLogTheme.muted)
     }
     @ViewBuilder private var pendingActions: some View {
         Button(comparisonExpanded ? "비교 접기" : "변경 비교") { comparisonExpanded.toggle() }
@@ -629,6 +799,7 @@ private struct ReportWorkspace: View {
                 Button { movePerformancePeriod(by: -1) } label: {
                     Label("이전", systemImage: "chevron.left")
                 }
+                .labelStyle(.iconOnly)
                 .accessibilityLabel("이전 기간")
                 .worklogHelp("이전 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘[")
                 .disabled(selectionLocked || isPreparingScreen)
@@ -637,6 +808,7 @@ private struct ReportWorkspace: View {
                 Button { movePerformancePeriod(by: 1) } label: {
                     Label("다음", systemImage: "chevron.right")
                 }
+                .labelStyle(.iconOnly)
                 .accessibilityLabel("다음 기간")
                 .worklogHelp("다음 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘]")
                 .disabled(selectionLocked || isPreparingScreen)
@@ -773,7 +945,7 @@ private struct ReportWorkspace: View {
     }
     private func generate() { retryAction = .generate; Task { await model.generate() } }
     private func copyReport() {
-        guard model.version != nil else { return }
+        guard model.version != nil, !model.content.isEmpty else { return }
         NSPasteboard.general.clearContents()
         copyFailed = !NSPasteboard.general.setString(model.content, forType: .string)
         if !copyFailed {

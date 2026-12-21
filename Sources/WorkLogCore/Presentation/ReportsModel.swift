@@ -1,6 +1,58 @@
 import Foundation
 import Observation
 
+/// 지난주 제출용 주간보고와 비교한 완료/진행/예정 항목 수 변화. 모두 결정적 집계다.
+public struct SubmissionWeekDelta: Equatable, Sendable {
+    public var completedCount: Int
+    public var inProgressCount: Int
+    public var plannedCount: Int
+    public var previousCompletedCount: Int
+    public var previousInProgressCount: Int
+    public var previousPlannedCount: Int
+
+    public var completedDelta: Int { completedCount - previousCompletedCount }
+    public var inProgressDelta: Int { inProgressCount - previousInProgressCount }
+    public var plannedDelta: Int { plannedCount - previousPlannedCount }
+
+    public init(completedCount: Int, inProgressCount: Int, plannedCount: Int,
+                previousCompletedCount: Int, previousInProgressCount: Int, previousPlannedCount: Int) {
+        self.completedCount = completedCount; self.inProgressCount = inProgressCount
+        self.plannedCount = plannedCount
+        self.previousCompletedCount = previousCompletedCount
+        self.previousInProgressCount = previousInProgressCount
+        self.previousPlannedCount = previousPlannedCount
+    }
+}
+
+/// 제출용 주간보고의 제출 전 점검 결과. 고정 사실과 초안에서 결정적으로 계산하며 AI를 호출하지 않는다.
+public struct SubmissionReviewSummary: Equatable, Sendable {
+    /// 근거(진행 기록) ID가 없는 실적 항목의 문구. 계획 항목은 근거 대상이 아니므로 제외한다.
+    public var itemsWithoutEvidenceTitles: [String]
+    /// 기간 중 상태 변화 사건·활동이 없는데 진행 중인 업무 제목.
+    public var staleInProgressTaskTitles: [String]
+    /// 실적 주 종료 기준 마감이 지난 미완료 업무 제목.
+    public var overdueTaskTitles: [String]
+    /// 초안의 확정 계획 항목 수.
+    public var confirmedPlanCount: Int
+    /// 지난주 보고서와 비교한 항목 수 변화. 지난주 보고서가 없거나 초안을 해독할 수 없으면 nil.
+    public var previousWeekDelta: SubmissionWeekDelta?
+
+    public var issueCount: Int {
+        itemsWithoutEvidenceTitles.count + staleInProgressTaskTitles.count + overdueTaskTitles.count
+    }
+    public var hasIssues: Bool { issueCount > 0 }
+
+    public init(itemsWithoutEvidenceTitles: [String] = [], staleInProgressTaskTitles: [String] = [],
+                overdueTaskTitles: [String] = [], confirmedPlanCount: Int = 0,
+                previousWeekDelta: SubmissionWeekDelta? = nil) {
+        self.itemsWithoutEvidenceTitles = itemsWithoutEvidenceTitles
+        self.staleInProgressTaskTitles = staleInProgressTaskTitles
+        self.overdueTaskTitles = overdueTaskTitles
+        self.confirmedPlanCount = confirmedPlanCount
+        self.previousWeekDelta = previousWeekDelta
+    }
+}
+
 /// Explicit report actions. Families, frozen evidence and confirmed versions stay separate.
 @Observable @MainActor public final class ReportsModel {
     public var family: ReportFamily = .submission
@@ -34,6 +86,8 @@ import Observation
     public private(set) var isStale = false
     public private(set) var isGenerating = false
     public private(set) var errorMessage: String?
+    /// 제출용 주간보고의 제출 전 점검 요약. 제출용이 아니거나 초안·사실이 없으면 nil.
+    public private(set) var submissionReview: SubmissionReviewSummary?
     public var isAIAvailable: Bool { environment.aiRunner != nil }
     public var visibleReports: [Report] { family == .submission ? submissionReports : performanceReports }
     public private(set) var isRevisingConfirmed = false
@@ -64,6 +118,18 @@ import Observation
         case .confirmed: return "이 본문으로 새 수정본을 만들면 기존 근거를 유지합니다. 재생성은 최신 기록을 다시 반영합니다."
         case .superseded: return "이전 버전은 수정할 수 없습니다."
         default: return nil
+        }
+    }
+    /// 현재 버전 상태에서 사용자가 다음에 할 행동 안내. 생성 중이거나 버전이 없으면 nil.
+    public var nextActionHint: String? {
+        guard !isGenerating, version != nil else { return nil }
+        if hasChanges { return "변경 내용을 저장(⌘S)한 뒤 복사하거나 보고서를 확정하세요." }
+        switch version?.state {
+        case .draft: return "내용을 검토하고 본문 복사 또는 보고서 확정을 진행하세요."
+        case .edited: return "수정한 본문을 복사하거나 보고서 확정으로 버전을 고정하세요."
+        case .confirmed: return "확정본입니다. 바로 복사하거나 ‘새 수정본 만들기’로 다음 버전을 작성하세요."
+        case .superseded: return "이전 버전입니다. 최신 버전으로 이동하거나 본문을 참고용으로 복사하세요."
+        case nil: return nil
         }
     }
     /// 현재 버전 상태 라벨. 예: "초안 v1", "확정본 v2".
@@ -395,12 +461,61 @@ import Observation
         findings = results[selected.id]?.findings ?? []
         usedFallback = results[selected.id]?.usedFallback ?? false
         aiJobStatus = results[selected.id]?.aiJobStatus
+        submissionReview = report?.family == .submission
+            ? submissionDraft.flatMap { draft in facts.map { fact in submissionReview(draft: draft, facts: fact) } }
+            : nil
+    }
+    /// 제출 전 점검: 초안·고정 사실·지난주 보고서 초안에서 결정적으로 계산한다.
+    private func submissionReview(draft: SubmissionDraft, facts: ReportFacts) -> SubmissionReviewSummary {
+        let items = draft.groups.flatMap(\.items)
+        return SubmissionReviewSummary(
+            itemsWithoutEvidenceTitles: items
+                .filter { $0.category != .planned && $0.evidenceIds.isEmpty }
+                .map(\.text),
+            staleInProgressTaskTitles: facts.tasks
+                .filter { $0.statusAtCutoff == .inProgress && $0.eventsInRange.isEmpty && $0.activitySourceIds.isEmpty }
+                .map(\.title),
+            overdueTaskTitles: facts.tasks
+                .filter { task in
+                    guard task.statusAtCutoff != .completed, task.statusAtCutoff != .cancelled,
+                          let dueOn = task.dueOn else { return false }
+                    return dueOn < facts.range.endExclusive
+                }
+                .map(\.title),
+            confirmedPlanCount: items.filter { $0.category == .planned }.count,
+            previousWeekDelta: previousWeekDelta(current: draft))
+    }
+    /// 지난주 제출용 주간보고 초안과 현재 초안의 완료/진행/예정 항목 수를 비교한다.
+    /// 지난주 보고서가 없거나 최신 비대체 버전의 초안을 해독할 수 없으면 nil.
+    private func previousWeekDelta(current: SubmissionDraft) -> SubmissionWeekDelta? {
+        let prevWeekStart = submissionPeriods.previous.start
+        guard let prevReport = try? environment.repo.report(family: .submission, periodType: .weekly,
+                                                            periodKey: prevWeekStart.iso),
+              let prevVersions = try? environment.repo.reportVersions(reportId: prevReport.id),
+              let prevVersion = prevVersions.last(where: { $0.state != .superseded })
+                  ?? prevVersions.max(by: { $0.version < $1.version }),
+              let structured = prevVersion.structuredJSON,
+              let prevDraft = try? StableJSON.decode(SubmissionDraft.self, from: structured) else { return nil }
+        return SubmissionWeekDelta(
+            completedCount: current.count(of: .completed),
+            inProgressCount: current.count(of: .inProgress),
+            plannedCount: current.count(of: .planned),
+            previousCompletedCount: prevDraft.count(of: .completed),
+            previousInProgressCount: prevDraft.count(of: .inProgress),
+            previousPlannedCount: prevDraft.count(of: .planned))
     }
     private func clearPreview() {
         proposal = nil
         report = nil; versions = []; version = nil; content = ""; evidence = []; sources = []
-        submissionDraft = nil; includedSubmissionIds = []
+        submissionDraft = nil; includedSubmissionIds = []; submissionReview = nil
         findings = []; usedFallback = false; aiJobStatus = nil; isStale = false
         pendingRegeneration = nil; statusMessage = nil
+    }
+}
+
+private extension SubmissionDraft {
+    /// 초안 전체 그룹의 해당 분류 항목 수.
+    func count(of category: SubmissionCategory) -> Int {
+        groups.flatMap(\.items).filter { $0.category == category }.count
     }
 }
