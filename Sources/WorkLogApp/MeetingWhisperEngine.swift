@@ -122,7 +122,7 @@ actor MeetingWhisperEngine: MeetingPreviewEngine {
     }
 }
 
-/// SDK 1.1.1's default tokenizer loader catches local parse errors then downloads.
+/// The SDK (1.1.1 and 1.2.0) default tokenizer loader catches local parse errors then downloads.
 /// Override that entry point so future lazy loads also fail closed.
 final class MeetingOfflineWhisperKit: WhisperKit {
     override func loadTokenizerIfNeeded() async throws {

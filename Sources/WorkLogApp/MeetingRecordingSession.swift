@@ -24,7 +24,13 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
     private let ids: any IDGenerator
     private let clock: any WorkLogCore.Clock
     private let preferencesURL: URL
+    private let finalModelURL: URL
     var preferences = MeetingAudioPreferences()
+    /// Model used for the refined pass after recording. Device-local choice, stored next to the audio settings.
+    var finalModelRole: MeetingModelRole = .final { didSet { if oldValue != finalModelRole { saveFinalModel() } } }
+    /// Present only when the app links the FluidAudio-backed engine (not in isolated harnesses).
+    private let cohereTranscriber: (@Sendable (MeetingLocalModelStore) -> any MeetingFileTranscribing)?
+    var availableFinalRoles: [MeetingModelRole] { cohereTranscriber == nil ? [.final] : MeetingModelRole.finalRoles }
     private(set) var phase: MeetingCapturePhase = .idle
     private(set) var recordingID: String?
     private(set) var meetingID: String?
@@ -89,7 +95,9 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
     private let monotonic: any MeetingMonotonicClock
 
     init(environment: AppEnvironment, monotonic: any MeetingMonotonicClock = SystemMeetingMonotonicClock(),
-         capture: (any MeetingAudioCapturing)? = nil) {
+         capture: (any MeetingAudioCapturing)? = nil,
+         cohereTranscriber: (@Sendable (MeetingLocalModelStore) -> any MeetingFileTranscribing)? = nil) {
+        self.cohereTranscriber = cohereTranscriber
         store = MeetingAudioStore(repo: environment.repo)
         ids = environment.options.ids; clock = environment.options.clock; self.monotonic = monotonic
         self.capture = capture ?? MeetingAudioCapture(clock: monotonic, wallClock: environment.options.clock)
@@ -98,6 +106,11 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
         models = MeetingLocalModels(store: modelStore)
         preferencesURL = environment.options.paths.dataRoot.appendingPathComponent("meeting-audio-settings.json")
         if let data = try? Data(contentsOf: preferencesURL), let saved = try? JSONDecoder().decode(MeetingAudioPreferences.self, from: data) { preferences = saved }
+        finalModelURL = environment.options.paths.dataRoot.appendingPathComponent("meeting-final-model.json")
+        if let data = try? Data(contentsOf: finalModelURL), let saved = try? JSONDecoder().decode(FinalModelChoice.self, from: data),
+           MeetingModelRole.finalRoles.contains(saved.role), cohereTranscriber != nil || saved.role == .final {
+            finalModelRole = saved.role
+        }
         refreshMicrophones()
         recoveryTask = Task { [weak self] in await self?.recover() }
     }
@@ -105,6 +118,11 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
     func savePreferences() {
         do { try JSONEncoder().encode(preferences).write(to: preferencesURL, options: .atomic) }
         catch { AppDiagnostics.shared.recordFailure(error, category: .recording); captureMessage = "음성 설정을 저장하지 못했습니다." }
+    }
+    private struct FinalModelChoice: Codable { var role: MeetingModelRole }
+    private func saveFinalModel() {
+        do { try JSONEncoder().encode(FinalModelChoice(role: finalModelRole)).write(to: finalModelURL, options: .atomic) }
+        catch { AppDiagnostics.shared.recordFailure(error, category: .recording); captureMessage = "정밀 전사 모델 선택을 저장하지 못했습니다." }
     }
     func refreshMicrophones() {
         microphones = MeetingAudioCapture.microphoneDevices()
@@ -408,8 +426,9 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
     private func finalize(_ id: String, mode: MeetingProcessingMode = .refinedAndDiarized, sourceRunID: String? = nil) async {
         finalRecordingID = id
         defer { finalRecordingID = nil; contentRevision += 1 }
-        if mode != .diarizationOnly, !(await modelStore.isInstalled(.final)) {
-            finalMessage = "정밀 전사 대기 · large-v3 모델을 준비해 주세요."; return
+        let finalRole = availableFinalRoles.contains(finalModelRole) ? finalModelRole : .final
+        if mode != .diarizationOnly, !(await modelStore.isInstalled(finalRole)) {
+            finalMessage = "정밀 전사 대기 · \(finalRole.modelName) 모델을 준비해 주세요."; return
         }
         if mode != .refinedOnly, !(await modelStore.isInstalled(.diarization)) {
             finalMessage = "화자 분리 모델을 준비하거나 ‘정밀 전사만’ 실행하세요."; return
@@ -417,8 +436,10 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
         do {
             AppDiagnostics.shared.record(.operationStarted, category: .transcription)
             finalMessage = "원본으로 정밀 전사 중…"
+            let transcriber = finalRole == .cohereFinal ? cohereTranscriber?(modelStore) : nil
             try await MeetingPostProcessing.run(recordingID: id, store: store, archive: archive, models: modelStore,
-                preferences: preferences, mode: mode, sourceRunID: sourceRunID) { [weak self] message in await self?.setFinalMessage(message) }
+                preferences: preferences, mode: mode, sourceRunID: sourceRunID, finalRole: finalRole,
+                transcriber: transcriber) { [weak self] message in await self?.setFinalMessage(message) }
             finalMessage = "정밀 전사 버전을 저장했습니다. 검토 후 활성 전사본으로 선택하세요."
             AppDiagnostics.shared.record(.operationSucceeded, category: .transcription)
         } catch is CancellationError {

@@ -77,7 +77,7 @@ struct MeetingManualSummaryView: View {
 struct MeetingMetadataView: View {
     @Bindable var model: MeetingsModel
     var body: some View {
-        DisclosureGroup("프로젝트·태그·참석자·안건") {
+        GroupBox("프로젝트·태그·참석자·안건") {
             VStack(alignment: .leading, spacing: 10) {
                 Text("업무일은 회의 목록의 날짜입니다. 실제 회의 시각은 선택 사항입니다.").font(.caption).foregroundStyle(.secondary)
                 Toggle("실제 회의 시각 입력", isOn: Binding(get: { model.metadataDraft.occurredAt != nil }, set: {
@@ -90,7 +90,7 @@ struct MeetingMetadataView: View {
                     model.metadataDraft.participants = $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
                 }))
                 TextField("안건 (선택)", text: $model.metadataDraft.agenda, axis: .vertical)
-                DisclosureGroup("프로젝트") {
+                DisclosureGroup("프로젝트 \(selectedNames(model.metadataDraft.projectIDs, in: model.projects.map { ($0.id, $0.name) }))") {
                     ForEach(model.projects) { project in
                         Toggle(project.name + (project.archivedAt == nil ? "" : " · 보관됨"), isOn: selected(project.id, projects: true))
                     }
@@ -98,9 +98,16 @@ struct MeetingMetadataView: View {
                         Toggle("사용할 수 없는 프로젝트 (\(id))", isOn: selected(id, projects: true))
                     }
                 }
-                DisclosureGroup("태그") { ForEach(model.tags) { tag in Toggle(tag.name, isOn: selected(tag.id, projects: false)) } }
-            }.padding(6)
+                DisclosureGroup("태그 \(selectedNames(model.metadataDraft.tagIDs, in: model.tags.map { ($0.id, $0.name) }))") {
+                    ForEach(model.tags) { tag in Toggle(tag.name, isOn: selected(tag.id, projects: false)) }
+                }
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+    private func selectedNames(_ ids: [String], in items: [(String, String)]) -> String {
+        let names = ids.compactMap { id in items.first { $0.0 == id }?.1 }
+        guard !names.isEmpty else { return "· 선택 없음" }
+        return "· " + (names.count > 3 ? names.prefix(3).joined(separator: ", ") + " 외 \(names.count - 3)개" : names.joined(separator: ", "))
     }
     private func selected(_ id: String, projects: Bool) -> Binding<Bool> {
         Binding(get: { (projects ? model.metadataDraft.projectIDs : model.metadataDraft.tagIDs).contains(id) }, set: { enabled in

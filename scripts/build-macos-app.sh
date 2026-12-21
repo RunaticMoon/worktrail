@@ -74,6 +74,19 @@ for NOTICE_FILE in LICENSE NOTICES; do
 done
 cp "$ROOT/docs/meeting-models.md" "$ARGMAX_NOTICES/Meeting-Models.md"
 
+# FluidAudio (Cohere Transcribe pipeline) is linked with traits [] (no TTS, diarizer or
+# NeMo text processing). Keep its Apache-2.0 license and the always-linked fastcluster notice.
+FLUID_SOURCE="$ROOT/.build/checkouts/FluidAudio"
+FLUID_NOTICES="$APP/Contents/Resources/ThirdParty/FluidAudio"
+mkdir -p "$FLUID_NOTICES"
+for NOTICE_FILE in LICENSE ThirdPartyLicenses/fastcluster-LICENSE.md; do
+    if [[ ! -f "$FLUID_SOURCE/$NOTICE_FILE" ]]; then
+        echo "FluidAudio 고지 파일이 없습니다: $FLUID_SOURCE/$NOTICE_FILE" >&2
+        exit 1
+    fi
+    cp "$FLUID_SOURCE/$NOTICE_FILE" "$FLUID_NOTICES/$(basename "$NOTICE_FILE")"
+done
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
