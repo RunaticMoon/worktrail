@@ -25,6 +25,18 @@ import Observation
     @ObservationIgnored private let environment: AppEnvironment
     @ObservationIgnored private var generation = UUID()
     public init(environment: AppEnvironment) { self.environment = environment }
+    /// AI 작업 상태를 화면용 한국어 라벨로 바꾼다(ReportsScreen.aiJobStatusTitle과 같은 문구).
+    public static func jobStatusLabel(_ status: AIJobStatus) -> String {
+        switch status {
+        case .queued: return "대기 중"
+        case .running: return "실행 중"
+        case .succeeded: return "완료"
+        case .failed: return "실패"
+        case .blockedAuth: return "인증 필요"
+        case .blockedPolicy: return "정책 제한"
+        case .cancelled: return "취소됨"
+        }
+    }
     public func reset() {
         generation = UUID(); questions = []; answers = [:]; recorded = [:]; message = nil; currentIndex = 0
     }
@@ -38,7 +50,7 @@ import Observation
             let result = try await service.generate(facts: facts)
             guard generation == token else { return }
             questions = result.questions; recorded = [:]; currentIndex = 0
-            if result.jobStatus != .succeeded { message = "질문 생성 상태: \(result.jobStatus.rawValue). AI 연결을 확인하고 다시 요청하세요." }
+            if result.jobStatus != .succeeded { message = "질문 생성 상태: \(Self.jobStatusLabel(result.jobStatus)). AI 연결을 확인하고 다시 요청하세요." }
             else if !result.warnings.isEmpty { message = result.warnings.joined(separator: "\n") }
             else if questions.isEmpty { message = "현재 근거에서 보충할 질문이 없습니다." }
         } catch { if generation == token { message = "질문을 생성하지 못했습니다. 다시 요청하세요." } }
