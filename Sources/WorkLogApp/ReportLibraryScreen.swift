@@ -147,7 +147,7 @@ import WorkLogCore
                             if item.latestVersion != nil { onOpen(item.id) }
                         })
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(item.periodLabel), \(item.familyLabel), \(item.stateLabel), \(item.versionCount)개 버전")
+                        .accessibilityLabel(rowAccessibilityLabel(item))
                         .accessibilityHint(item.latestVersion == nil ? "저장된 본문이 없습니다" : "선택하면 본문 표시, Return 또는 더블클릭으로 편집 화면에서 열기")
                         .accessibilityAction(named: Text("편집 화면에서 열기")) {
                             if item.latestVersion != nil { onOpen(item.id) }
@@ -171,6 +171,14 @@ import WorkLogCore
             Text("↑↓ 선택 · Return 편집 화면에서 열기")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func rowAccessibilityLabel(_ item: ReportLibraryItem) -> String {
+        let base = "\(item.periodLabel), \(item.familyLabel), \(item.stateLabel), \(item.versionCount)개 버전"
+        if let confirmed = item.confirmedVersion, item.latestVersion?.state != .confirmed {
+            return base + ", 확정 v\(confirmed.version)"
+        }
+        return base
     }
 
     @ViewBuilder private func rowMetadata(_ item: ReportLibraryItem) -> some View {
@@ -242,6 +250,8 @@ import WorkLogCore
 
     @ViewBuilder private func detailActions(_ item: ReportLibraryItem) -> some View {
         Button("본문 복사", systemImage: "doc.on.doc") { copyContent() }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .worklogHelp("현재 본문 복사 · 제출 상태는 바뀌지 않습니다", keys: "⇧⌘C")
             .disabled(model.selectedContent?.isEmpty != false)
         Button("편집 화면에서 열기", systemImage: "square.and.pencil") { onOpen(item.id) }
             .disabled(item.latestVersion == nil)
