@@ -1,6 +1,6 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 02:00 KST (기준 커밋: `0dcadc1`, v0.17.0)
+최종 갱신: 2026-12-22 02:27 KST (기준 커밋: `a887155`, PR #107 머지 후)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
 > 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle1.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
@@ -54,10 +54,10 @@
 
 ---
 
-### [높음] Cycle 2 후보 — 주제: 주간보고 제출 전 누락 점검·복사 포맷 확인·버전/계획 동선
+### [높음] Cycle 2 대상 — 주제: 주간보고 제출 전 누락 점검·복사 포맷 확인·버전/계획 동선 (`improve/ux-cycle-2-weekly-report`)
 
 #### UX-05 · 주간보고 제출 전 누락 점검 및 지난주 대비 변화 요약(Core)
-- **상태**: 백로그
+- **상태**: 진행 중 (Ticket 2-1)
 - **화면**: 주간보고 (`ReportsScreen` / `ReportsModel`)
 - **파일:줄**: `Sources/WorkLogCore/Presentation/ReportsModel.swift:369-396`
 - **문제**: `ReportsModel.showVersion`이 스냅샷의 `ReportFacts`를 디코딩하면서도 `sources`만 쓰고 `facts.tasks`를 버림. 제출 전 확인이 필요한 (1) 근거(진행 기록) 없는 실적 항목, (2) 기간 중 상태 변화·활동 없이 진행 중인 업무, (3) 실적 주 종료 기준 마감 지난 미완료 업무, (4) 지난주 대비 완료/진행/예정 건수 변화를 제공하지 않음.
@@ -66,7 +66,7 @@
 - **제안**: `ReportsModel`에 결정적 `SubmissionReviewChecklist`·`SubmissionWeekDelta` 계산 추가 + 단위 테스트.
 
 #### UX-06 · 주간보고 제출 전 점검 UI·복사 원문 미리보기 전환·피드백 가시화(App)
-- **상태**: 백로그
+- **상태**: 대기 (Ticket 2-4, 2-1 완료 후)
 - **화면**: 주간보고 (`ReportsScreen`)
 - **파일:줄**: `Sources/WorkLogApp/ReportsScreen.swift:283-390`, `489-515`
 - **문제**: (1) 주간보고 미리보기에 `DocumentModeToggle`(미리보기/원문 텍스트)이 없어 복사될 정확한 평문 포맷을 편집 모드 진입 없이 확인 불가(`ReportLibraryScreen`·`MarkdownDocumentView`와 불일치). (2) `본문 복사` 버튼이 `model.content.isEmpty`일 때도 비활성화되지 않음. (3) 복사·확정 `statusMessage`가 본문 아래에 있어 긴 보고서에서 상단 버튼 클릭 시 보이지 않음. (4) 제출 전 점검 영역 부재.
@@ -75,7 +75,7 @@
 - **제안**: `DocumentModeToggle` 추가, 빈 본문 복사 비활성화, 상태 피드백을 상단 가시 영역으로 승격, `SectionDisclosure("제출 전 점검", ...)` 추가.
 
 #### UX-07 · 보고서 버전 상태 배지·다음 행동 안내·재생성 비교 카드·AI 미연결 복구 버튼(App)
-- **상태**: 백로그
+- **상태**: 진행 중 (Ticket 2-3 `ReportDiffView` + Ticket 2-5 `ReportsScreen`)
 - **화면**: 주간보고 · 성과자료 (`ReportsScreen`, `ReportDiffView`)
 - **파일:줄**: `Sources/WorkLogApp/ReportsScreen.swift:89-105`, `267-278`, `417-439`, `Sources/WorkLogApp/ReportDiffView.swift:6-41`
 - **문제**: (1) 버전 상태(초안/수정본/확정본/이전 버전) 배지와 다음 행동 안내가 상단에 일관되지 않음. (2) `regenerationNotice`에 카드 경계와 변경 줄 요약(`+N / −M`)이 없음. (3) `ReportDiffView`가 대비 높이기(`colorSchemeContrast`)를 무시하고 `.green`/`.red`를 직접 사용. (4) AI 미연결 시 `설정에서 연결` 복구 버튼이 없음(`docs/ux-flows.md §5` 위반). (5) `ReportsScreen` 하단 키보드 단축키 힌트 부재.
@@ -84,7 +84,7 @@
 - **제안**: 상태 배지+다음 행동 문구 정리, 재생성 알림 `.worklogCard()`+변경 건수 요약, `ReportDiffView` 대비 높이기 대응+요약, AI 미연결 `설정에서 연결` 버튼, 키보드 힌트 추가.
 
 #### UX-08 · 좁은 창(960pt) 주간보고·주간 계획 레이아웃 정리(App)
-- **상태**: 백로그
+- **상태**: 진행 중 (Ticket 2-2 `PlanScreen` + Ticket 2-5 `ReportsScreen`)
 - **화면**: 주간보고 · 주간 계획 (`ReportsScreen`, `PlanScreen`)
 - **파일:줄**: `Sources/WorkLogApp/PlanScreen.swift:124-143`, `Sources/WorkLogApp/ReportsScreen.swift:207-230`, `355-360`
 - **문제**: (1) `PlanScreen` 각 항목이 `HStack`에 긴 한국어 제목과 버튼 3개(`확정 해제`·`제외`·`문구·포함 수정`)를 고정 배치해 960pt 창에서 제목이 극도로 좁아짐(`ViewThatFits` 미적용). (2) `ReportsScreen.submissionSelection`의 `이전 주`/`다음 주` 버튼이 아이콘+텍스트를 모두 노출해 상단 바 폭을 과도하게 차지(`DayScreen`은 `.iconOnly`).
@@ -126,4 +126,4 @@
 ---
 
 ## 완료 이력
-(아직 없음 — Cycle 1 진행 중)
+- **Cycle 1 — PR #107 (`a887155`, 2026-12-22 02:27 KST 머지)**: UX-01 ~ UX-04 완료 (Ticket 1-1 `DayViewModel` 일일·주간 요약, Ticket 1-2 `DayScreen` 요약 스트립·주간/일간 연결, Ticket 1-3 `DayScreen` 마감 지남·기록 유무·빈 상태 복구·VoiceOver, Ticket 1-4 `ReportRangeLabel` 포함 범위 한국어화 및 일간/기간 버튼 비활성화). 검증: macOS 26 SDK `swift build --build-tests` 통과, `swift test` 1,276/1,276 통과, `distribution/tests` 60/60 OK(5 skip), GitHub Actions `macOS build/build-and-test` 통과. 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.
