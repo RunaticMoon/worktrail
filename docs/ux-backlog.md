@@ -1,6 +1,6 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 03:40 KST (기준 커밋: `7cb5a06`, PR #109 머지 후 · Cycle 3 진행 중)
+최종 갱신: 2026-12-22 03:50 KST (기준 커밋: `7cb5a06`, PR #109 머지 후 · Cycle 3 통합 완료)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
 > 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle2.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
@@ -97,7 +97,7 @@
 ### [중간] Cycle 3 대상 — 주제: 성과 보충 질문·리포트 보관함 문구/접근성·오류 복구 일관성 (`improve/ux-cycle-3-quiz-library-ux`)
 
 #### UX-09 · `QuizModel` AI 작업 상태 한국어화 및 `QuizCard` AI 미연결 복구 동선(Core + App)
-- **상태**: 진행 중 (Ticket 3-1 `QuizModel` + Ticket 3-2 `QuizCard`/`ReportsScreen`)
+- **상태**: 완료 (Ticket 3-1 `QuizModel` + Ticket 3-2 `QuizCard`/`ReportsScreen` · Cycle 3 PR)
 - **화면**: 성과 보충 질문 (`QuizModel`, `QuizCard`)
 - **파일:줄**: `Sources/WorkLogCore/Presentation/QuizModel.swift:39`, `Sources/WorkLogApp/QuizCard.swift:20-23`
 - **문제**: `QuizModel`이 `result.jobStatus.rawValue` 영어 내부 코드(`blocked_auth`, `failed` 등)를 사용자에게 노출. `QuizCard`에 AI 미연결 시 설정 이동 버튼이 없음.
@@ -106,7 +106,7 @@
 - **제안**: `QuizModel`의 `jobStatus` 한국어 매핑 + 단위 테스트, `QuizCard`에 선택적 `onOpenSettings` 복구 버튼 연결.
 
 #### UX-10 · `ReportLibraryScreen` 확정본 배지 VoiceOver 라벨 보강 및 복사 단축키(⇧⌘C) 지원(App)
-- **상태**: 진행 중 (Ticket 3-3 `ReportLibraryScreen`)
+- **상태**: 완료 (Ticket 3-3 `ReportLibraryScreen` · Cycle 3 PR)
 - **화면**: 리포트 보관함 (`ReportLibraryScreen`)
 - **파일:줄**: `Sources/WorkLogApp/ReportLibraryScreen.swift:141-145`, `253-256`
 - **문제**: 최신 버전과 별개로 `확정 vN` 배지가 표시되는 행에서 `.accessibilityLabel`에 확정본 버전 정보가 빠짐. 또한 보관함의 `[본문 복사]`에 `⇧⌘C` 단축키와 툴팁이 빠져 `ReportsScreen`과 불일치.
