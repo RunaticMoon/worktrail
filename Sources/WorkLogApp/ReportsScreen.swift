@@ -113,6 +113,13 @@ private struct ReportWorkspace: View {
                                     HStack(spacing: 8) { reportActions; topGenerationButton }
                                 }
                             }
+                            if let hint = model.nextActionHint {
+                                Text(hint)
+                                    .font(.caption)
+                                    .foregroundStyle(WorkLogTheme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("reports-next-action-hint")
+                            }
                         }
                     }
                 }
@@ -146,6 +153,10 @@ private struct ReportWorkspace: View {
                             Divider()
                             generationControls
                             templateControls
+                            Text("단축키 · ⌘[·⌘] 기간 이동 · ⌘E 편집 · ⌘S 저장 · ⇧⌘C 복사 · ⇧⌘R 새 초안")
+                                .font(.caption)
+                                .foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .frame(maxWidth: 1120, alignment: .leading)
@@ -343,6 +354,7 @@ private struct ReportWorkspace: View {
             Button { moveSubmissionWeek(by: -1) } label: {
                 Label("이전 주", systemImage: "chevron.left")
             }
+            .labelStyle(.iconOnly)
             .accessibilityLabel("이전 주")
             .worklogHelp("이전 주의 주간보고 보기", keys: "⌘[")
             .disabled(selectionLocked || isPreparingScreen)
@@ -357,6 +369,7 @@ private struct ReportWorkspace: View {
             Button { moveSubmissionWeek(by: 1) } label: {
                 Label("다음 주", systemImage: "chevron.right")
             }
+            .labelStyle(.iconOnly)
             .accessibilityLabel("다음 주")
             .worklogHelp("다음 주의 주간보고 보기", keys: "⌘]")
             .disabled(selectionLocked || isPreparingScreen)
@@ -404,8 +417,26 @@ private struct ReportWorkspace: View {
                     .disabled(!model.isAIAvailable || model.isGenerating)
                     .worklogHelp("다음 초안을 AI로 다시 작성")
                 if !model.isAIAvailable {
-                    Text("AI 연결 없음 · 기록 기반 초안을 사용할 수 있습니다.")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text("AI에 연결되어 있지 않습니다 · 기록 기반 초안을 사용합니다.")
+                                .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let onManageTemplates {
+                                Button("설정에서 연결", action: onManageTemplates)
+                                    .worklogHelp("설정에서 AI 연결 구성하기")
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("AI에 연결되어 있지 않습니다 · 기록 기반 초안을 사용합니다.")
+                                .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let onManageTemplates {
+                                Button("설정에서 연결", action: onManageTemplates)
+                                    .worklogHelp("설정에서 AI 연결 구성하기")
+                            }
+                        }
+                    }
                 }
                 if let version = model.version {
                     Text("작성: \(version.generator == "deterministic" ? "기록 기반" : "AI 초안")" + (version.aiModel.map { " · \($0)" } ?? ""))
@@ -537,12 +568,28 @@ private struct ReportWorkspace: View {
     }
 
     @ViewBuilder private func versionControls(_ version: ReportVersion) -> some View {
-        Picker("버전", selection: Binding(get: { version.id }, set: {
-            isEditing = false
-            model.selectVersion($0)
-        })) {
-            ForEach(model.versions) { row in Text("v\(row.version) · \(stateTitle(row.state))").tag(row.id) }
-        }.frame(width: 150).disabled(selectionLocked)
+        HStack(spacing: 8) {
+            Picker("버전", selection: Binding(get: { version.id }, set: {
+                isEditing = false
+                model.selectVersion($0)
+            })) {
+                ForEach(model.versions) { row in Text("v\(row.version) · \(stateTitle(row.state))").tag(row.id) }
+            }.frame(width: 150).disabled(selectionLocked)
+            versionBadge(version.state)
+        }
+    }
+
+    private func versionBadge(_ state: ReportVersionState) -> StatusBadge {
+        switch state {
+        case .draft:
+            return StatusBadge(label: "초안", systemImage: "doc.text", tone: .info)
+        case .edited:
+            return StatusBadge(label: "수정본", systemImage: "pencil.circle", tone: .warning)
+        case .confirmed:
+            return StatusBadge(label: "확정본", systemImage: "checkmark.seal", tone: .success)
+        case .superseded:
+            return StatusBadge(label: "이전 버전", systemImage: "clock.arrow.circlepath", tone: .neutral)
+        }
     }
 
     private var reportActions: some View {
@@ -611,8 +658,19 @@ private struct ReportWorkspace: View {
     }
 
     private func regenerationNotice(_ pending: ReportVersion) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
+        let added = model.pendingDiff.filter { $0.kind == .added }.count
+        let removed = model.pendingDiff.filter { $0.kind == .removed }.count
+        return VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
+                    diffSummaryText(added: added, removed: removed)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    StatusBadge(label: "새 초안 v\(pending.version)이 준비됨", systemImage: "doc.badge.plus", tone: .info)
+                    diffSummaryText(added: added, removed: removed)
+                }
+            }
             Text("현재 본문은 유지됩니다. 닫아도 새 초안은 버전 목록에 남습니다.").font(.callout)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { pendingActions }
@@ -622,7 +680,15 @@ private struct ReportWorkspace: View {
                 Text("새 초안을 적용하려면 현재 편집 내용을 먼저 저장하거나 되돌리세요.").font(.callout)
             }
             if comparisonExpanded { ReportDiffView(pendingDiff: model.pendingDiff) }
-        }.padding(.vertical, 8)
+        }.frame(maxWidth: .infinity, alignment: .leading).worklogCard()
+    }
+
+    private func diffSummaryText(added: Int, removed: Int) -> some View {
+        Text(added == 0 && removed == 0 ? "본문 내용 변경 없음" : "추가 +\(added)줄 · 삭제 −\(removed)줄")
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(WorkLogTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
     }
     @ViewBuilder private var pendingActions: some View {
         Button(comparisonExpanded ? "비교 접기" : "변경 비교") { comparisonExpanded.toggle() }
@@ -729,6 +795,7 @@ private struct ReportWorkspace: View {
                 Button { movePerformancePeriod(by: -1) } label: {
                     Label("이전", systemImage: "chevron.left")
                 }
+                .labelStyle(.iconOnly)
                 .accessibilityLabel("이전 기간")
                 .worklogHelp("이전 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘[")
                 .disabled(selectionLocked || isPreparingScreen)
@@ -737,6 +804,7 @@ private struct ReportWorkspace: View {
                 Button { movePerformancePeriod(by: 1) } label: {
                     Label("다음", systemImage: "chevron.right")
                 }
+                .labelStyle(.iconOnly)
                 .accessibilityLabel("다음 기간")
                 .worklogHelp("다음 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘]")
                 .disabled(selectionLocked || isPreparingScreen)
