@@ -48,9 +48,9 @@ gh secret set WORKLOG_NOTARY_ISSUER_ID --repo RunaticMoon/worktrail
 
 개인키·`.p8`은 저장소·로그·artifact에 두지 않는다. PKCS#12 암호는 macOS/OpenSSL의 빈 암호 호환성 문제를 피하기 위한 공개 고정 문자열이므로 비밀성은 GitHub Secret 암호화가 보호한다. 개인키 원본은 안전한 곳에 따로 보관한다. 인증서는 함부로 폐기하지 않는다. 폐기하면 이미 설치된 앱의 실행까지 막힐 수 있다.
 
-### 릴리즈 job의 동작
+### 서명과 공증의 동작
 
-서명 step은 PKCS#12의 팀·종류를 먼저 대조한 뒤 전용 임시 keychain으로만 가져온다. [Apple DTS 설명](https://developer.apple.com/forums/thread/728073)에 따라 `--keychain`만으로는 인증서를 찾을 수 없으므로, 서명 중 사용자 keychain 검색 목록을 임시 keychain 하나로 제한한다. 이 변경은 일회용 GitHub-hosted macOS 러너에서만 허용하며, 성공/실패 후 기존 목록을 복원·대조하고 임시 keychain·파일을 삭제한다. 인증서 신뢰 설정은 바꾸지 않는다.
+서명 step은 PKCS#12의 팀·종류를 먼저 대조한 뒤 전용 임시 keychain으로만 가져온다. [Apple DTS 설명](https://developer.apple.com/forums/thread/728073)에 따라 `--keychain`만으로는 인증서를 찾을 수 없으므로, 서명 중에만 사용자 keychain 검색 목록 끝에 임시 keychain을 추가한다. 기존 keychain은 계속 보이므로 다른 앱에 영향이 없고, 성공/실패 후 추가한 항목만 빼고 임시 keychain·파일을 삭제한다. 일회용 GitHub 러너에서는 임시 keychain만 검색한다. 인증서 신뢰 설정은 바꾸지 않는다.
 
 순서는 앱 서명 → DMG 생성 → DMG 서명 → 공증·티켓 첨부(staple) → 검증 → manifest → Ed25519 서명이다. 티켓 첨부는 DMG 바이트를 바꾸므로 뒤의 두 단계보다 먼저 해야 한다. 공증이 거절되면 Apple이 알려준 파일과 이유를 로그에 남기고 실패한다. Apple 처리가 60분을 넘으면 거절과 구분해 제출 ID를 남기고 실패한다. 새 팀의 첫 공증이나 Apple 장애 때는 몇 시간에서 며칠까지 걸릴 수 있으므로, [Apple 시스템 상태](https://developer.apple.com/system-status/)와 `xcrun notarytool info <제출 ID>`를 확인하고 처리가 끝난 뒤 다시 실행한다. 반복 제출로 빨라지지 않는다. secret 누락·다른 팀·ad-hoc 서명·공증 누락은 모두 실패하며 약한 서명으로 대체하지 않는다.
 
@@ -70,30 +70,51 @@ Sparkle 2.10의 현재 키 포맷은 `base64(32-byte seed)`다([공식 소스](h
 
 ## 새 버전 릴리즈 절차
 
-1. `VERSION`을 올리는 PR을 main에 머지한다. Sparkle 공개키가 커밋되고 업데이트 키·Developer ID·공증 secret이 모두 등록되어 있어야 한다.
-2. 머지된 main의 커밋 SHA를 확인한다: `git rev-parse origin/main`.
-3. 검토된 정확한 SHA로 수동 워크플로를 실행한다.
+릴리즈는 키가 있는 Mac에서 만든다. GitHub macOS 러너는 배정되지 않아 취소되는 일이 잦아 평소에는 쓰지 않는다.
+
+1. `VERSION`을 올리는 PR을 main에 머지한다. 머지 전에 `scripts/check-macos.sh`를 통과해야 한다.
+2. Mac에서 실행한다.
+
+```sh
+scripts/release.sh           # verify: 서명·공증한 DMG를 만들고 검증만 한다
+scripts/release.sh publish   # 위 + 공개 Release로 게시
+```
+
+| 모드 | 결과 |
+|---|---|
+| `verify` (기본) | 전체 검사·빌드·Developer ID 서명·공증·검증 후 `.build/local-release/<태그>-<커밋>/`에 보관. GitHub에 올리지 않음 |
+| `draft` | 위 + 전용 키로 DMG·appcast 서명, 비공개 초안 Release 생성, 업로드·재다운로드 바이트 비교 |
+| `publish` | 위 + 초안을 공개 Release/latest로 전환. 설치된 앱의 새 feed가 됨 |
+
+스크립트는 작업 폴더의 파일을 쓰지 않는다. GitHub `main`의 정확한 커밋을 새 폴더에 꺼내 그 안의 스크립트로 처음부터 빌드하므로, 미커밋 변경이나 이전 빌드 결과가 섞이지 않는다. 전체 검사가 끝난 뒤에만 키 파일을 읽는다.
+
+### 키 파일
+
+`~/.appstoreconnect/worktrail-developer-id/`(다른 위치는 `WORKLOG_RELEASE_CREDENTIALS`)에 있다. 소유자만 읽을 수 있는 권한(0600)이 아니면 실패한다. **이 폴더와 `.p8`은 안전한 곳에 백업한다.** GitHub secret의 값은 다시 볼 수 없다.
+
+| 파일 | 용도 |
+|---|---|
+| `developer-id.key`, `developer-id.cer`, `DeveloperIDG2CA.cer` | 앱·DMG 서명 |
+| `notary.json` | 공증 API 키의 경로(`key`)와 `key_id`, `issuer_id` |
+| `sparkle-update.key` | 업데이트 DMG·appcast의 Ed25519 서명. 잃으면 기존 앱의 자동 업데이트가 끊길 수 있음 |
+
+### 예비: GitHub Actions 릴리즈
+
+Mac을 쓸 수 없을 때를 위해 수동 `macos-release.yml`과 GitHub secret을 유지한다. 인증서나 키를 갱신하면 secret도 함께 갱신한다.
 
 ```sh
 gh workflow run macos-release.yml --ref main \
-  -f commit=<main의 40자 SHA> -f tag=v0.2.0 -f publish=artifact-only
+  -f commit=<main의 40자 SHA> -f tag=v<VERSION> -f publish=artifact-only
 # publish는 artifact-only / draft / publish 중 선택
-gh run list --workflow macos-release.yml --limit 3
 ```
 
-| `publish` | 결과 |
-|---|---|
-| `artifact-only` (기본) | 테스트·DMG 빌드·Developer ID 서명·공증·검증 후 Actions artifact 보관(14일). Release 생성·업데이트 서명 없음 |
-| `draft` | 위 + 전용 키로 DMG·appcast 서명, draft Release 생성, 업로드·재다운로드 바이트 비교 |
-| `publish` | 위 + draft를 공개 Release/latest로 전환. 설치된 앱의 새 feed가 됨 |
-
-빌드·테스트·의존성 다운로드에는 쓰기 권한·서명키가 없다. 앱 조립 후 서명 step만 Developer ID secret을, 공증 step만 공증 키를 받는다. publish job의 업데이트 서명 step만 전용 Sparkle secret을 받으며, `GITHUB_TOKEN`은 실제 Release 게시 step에만 주입된다.
+빌드·테스트·의존성 다운로드에는 쓰기 권한·서명키가 없다. 서명 step만 Developer ID secret을, 공증 step만 공증 키를 받는다. publish job의 업데이트 서명 step만 Sparkle secret을 받으며, `GITHUB_TOKEN`은 실제 Release 게시 step에만 주입된다.
 
 산출물은 `WorkLog-<VERSION>-arm64.dmg`, DMG SHA-256을 담는 `release-manifest.json`, 서명된 `appcast.xml`이다. feed의 버전·다운로드 원본·파일명·크기를 검증하고 DMG/feed 서명을 공식 Sparkle 도구로 다시 검증한다. 업로드 후 세 파일을 다시 받아 로컬 바이트와 비교한 뒤 공개한다. 같은 태그의 tag/Release(초안 포함)가 있으면 덮어쓰지 않고 실패한다.
 
 ## 빌드 검증
 
-macOS CI와 릴리즈 job은 다음을 확인한다.
+`scripts/check-macos.sh`와 릴리즈는 다음을 확인한다. PR의 GitHub CI(`checks.yml`)는 Linux에서 Core 테스트와 배포 도구 테스트만 실행한다.
 
 1. `swift build --build-tests`, `swift test`
 2. 아이콘을 `.icns`로 만들고 Sparkle framework를 symlink·실행권한·helper 서명 그대로 앱에 포함
@@ -107,22 +128,20 @@ macOS CI와 릴리즈 job은 다음을 확인한다.
 ## 서명과 설치
 
 - 릴리즈 앱은 **Developer ID**로 서명하고 Apple 공증을 받는다. 첫 실행 때 macOS가 인터넷에서 받은 앱인지 묻는 일반 확인만 나와야 한다. 0.18.0 이하 버전은 공증이 없어 시스템 설정 › 개인정보 보호 및 보안에서 직접 허용해야 했다.
-- 로컬 `build-macos-app.sh`와 PR CI는 여전히 ad-hoc 서명으로 조립하며 개인키를 받지 않는다. 이 산출물을 릴리즈 대신 설치하면 Keychain 재승인이 필요할 수 있다.
+- `build-macos-app.sh`와 `check-macos.sh`는 ad-hoc 서명으로 조립하며 개인키를 읽지 않는다. 이 산출물을 릴리즈 대신 설치하면 Keychain 재승인이 필요할 수 있다.
 - Apple Silicon(arm64), macOS 26.0 이상 전용이다. Package.swift·번들 `LSMinimumSystemVersion`·Sparkle `minimumSystemVersion`을 모두 26.0으로 유지한다. 이전 macOS에는 이 업데이트를 제공하지 않는다.
-- CI smoke는 framework 로딩까지 검증한다. 사용자 Mac에서의 첫 설치 승인과 실제 다운로드 → 교체 → 재시작 전체 흐름은 별도 수동 검증 대상이다.
+- 검사의 smoke는 framework 로딩까지 검증한다. 사용자 Mac에서의 첫 설치 승인과 실제 다운로드 → 교체 → 재시작 전체 흐름은 별도 수동 검증 대상이다.
 
 ## 로컬 확인
 
 ```sh
-python3 -m unittest discover -s distribution/tests -v
-bash -n scripts/*.sh distribution/*.sh
-scripts/build-dmg.sh
-bash distribution/verify-dmg.sh "release/WorkLog-$(cat VERSION)-arm64.dmg" "$(cat VERSION)"
+scripts/check-macos.sh                                  # 전체 macOS 검사(M1 Max에서 약 6분)
+python3 -m unittest discover -s distribution/tests -v   # 배포 도구만
 ```
 
 같은 release 디렉터리에 이전 버전 DMG가 있으면 manifest 검사가 실패한다. 빌드·DMG·Sparkle 런타임 검증은 macOS에서 실행한다.
 
-서명 회귀 테스트는 Linux에서 P12 생성·검증·공증 절차와 실패 시 차단을, 일회용 macOS CI에서는 새 가짜 인증서·임시 keychain으로 같은 팀의 갱신된 인증서로 서명한 앱의 DR 호환성과 가짜 항목의 재승인 없는 읽기·다른 팀 거부를 확인한다. 패키징한 앱의 임시 복사본에도 가짜 인증서와 Hardened Runtime으로 서명해 Sparkle 로더 smoke를 실행한다. 가짜 인증서에는 팀 ID가 없으므로 이 복사본에만 라이브러리 검증 예외를 준다. 실제 Developer ID 서명과 공증은 릴리즈 workflow의 `artifact-only` 실행으로 확인한다. macOS 테스트에는 Homebrew `openssl@3`를 PATH 앞에 둔다. 이 테스트는 실제 사용자의 Keychain 경고나 기존 항목의 최초 재승인을 자동으로 검증하지 않는다.
+서명 회귀 테스트는 Linux에서 P12 생성·검증·공증 절차와 실패 시 차단을, `scripts/check-macos.sh`에서는 새 가짜 인증서·임시 keychain으로 같은 팀의 갱신된 인증서로 서명한 앱의 DR 호환성과 가짜 항목의 재승인 없는 읽기·다른 팀 거부를 확인한다. 패키징한 앱의 임시 복사본에도 가짜 인증서와 Hardened Runtime으로 서명해 Sparkle 로더 smoke를 실행한다. 가짜 인증서에는 팀 ID가 없으므로 이 복사본에만 라이브러리 검증 예외를 준다. 실제 Developer ID 서명과 공증은 `scripts/release.sh`(verify)로 확인한다. macOS 테스트에는 Homebrew OpenSSL 3 이상을 PATH 앞에 둔다. 이 테스트는 실제 사용자의 Keychain 경고나 기존 항목의 최초 재승인을 자동으로 검증하지 않는다.
 
 2026-10-19 검증: [macOS CI 39239121884](https://github.com/RunaticMoon/worktrail/actions/runs/39239121884)에서 앱 전체 빌드, Core 테스트 826개, 배포 도구 테스트, 가짜 Keychain 업데이트 연속성·다른 서명자 거부, DMG 패키징과 자체서명 앱의 Sparkle 로더 실행을 통과했다. 실제 사용자 항목의 최초 재승인과 Sparkle의 전체 업데이트 설치는 별도 확인 대상이다.
 

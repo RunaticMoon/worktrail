@@ -278,7 +278,7 @@ final class ReportsPlanPresentationTests: XCTestCase {
         model.selectWeek(env.calendar.adding(days: 7, to: monday))
         XCTAssertTrue(model.checkedIds.isEmpty); XCTAssertTrue(model.items.isEmpty)
     }
-    @MainActor func testPlanLoadFailureClearsPreviouslyLoadedWeek() throws {
+    @MainActor func testPlanLoadFailureClearsPreviouslyLoadedWeek() async throws {
         let env = try environment()
         _ = try env.tasks.createTask(title: "기존 계획", workDate: prior)
         let model = PlanModel(environment: env)

@@ -21,7 +21,7 @@ final class SecretEditorOwnershipTests: XCTestCase {
             authenticator: auth, pasteboard: pasteboard, clock: clock, ids: SequentialIDGenerator()))
     }
 
-    @MainActor func testAcquireFailsForSecondHostAndSameHostReacquires() throws {
+    @MainActor func testAcquireFailsForSecondHostAndSameHostReacquires() async throws {
         let model = SecretsModel(environment: try environment())
         XCTAssertNil(model.editorOwner)
         XCTAssertFalse(model.canEdit(from: .main))

@@ -1,0 +1,44 @@
+# PR·main 자동 검사. Linux 러너에서 WorkLogCore와 배포 도구만 검사한다.
+# macOS 앱 빌드·서명·DMG는 머지 전에 Mac에서 scripts/check-macos.sh로 검사한다.
+name: Linux checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    container: swift:6.3.3-noble
+    timeout-minutes: 30
+    steps:
+      - name: Install SQLite headers
+        run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift build --build-tests
+      - name: Test WorkLogCore
+        run: swift test --skip-build --parallel
+
+  distribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test release tooling
+        run: |
+          bash -n scripts/*.sh distribution/*.sh
+          python3 -m unittest discover -s distribution/tests -v

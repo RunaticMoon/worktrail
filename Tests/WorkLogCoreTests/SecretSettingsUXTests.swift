@@ -164,7 +164,7 @@ final class SecretSettingsUXTests: XCTestCase {
 
     // MARK: - 백업 요약
 
-    @MainActor func testLastSuccessLabelThreeCases() {
+    @MainActor func testLastSuccessLabelThreeCases() async {
         let cal = WorkCalendar()
         let success = dateKST(2026, 10, 5, 9, 12)      // 2026-10-05(월) 09:12 KST
         XCTAssertEqual(BackupModel.successLabel(status: BackupStatus(lastSuccessAt: success), calendar: cal),
@@ -180,7 +180,7 @@ final class SecretSettingsUXTests: XCTestCase {
                        "마지막 성공 10월 5일(월) 09:12")
     }
 
-    @MainActor func testBackupLocationLabelAbbreviatesHome() {
+    @MainActor func testBackupLocationLabelAbbreviatesHome() async {
         XCTAssertEqual(BackupModel.homeRelative("/Users/fake/Library/Backups", home: "/Users/fake"),
                        "~/Library/Backups")
         XCTAssertEqual(BackupModel.homeRelative("/Users/fake", home: "/Users/fake"), "~")
@@ -191,7 +191,7 @@ final class SecretSettingsUXTests: XCTestCase {
                        "/Users/fake2/Backups")
     }
 
-    @MainActor func testBackupLocationLabelUsesFolderPath() throws {
+    @MainActor func testBackupLocationLabelUsesFolderPath() async throws {
         let env = try environment()
         let model = BackupModel(environment: env)
         XCTAssertEqual(model.backupLocationLabel, env.options.paths.backupRoot.path)

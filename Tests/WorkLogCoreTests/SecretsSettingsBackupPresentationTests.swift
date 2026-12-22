@@ -206,7 +206,7 @@ final class SecretsSettingsBackupPresentationTests: XCTestCase {
         XCTAssertFalse(model.isUnlocking)
     }
 
-    @MainActor func testSettingsSaveAppliesSecurityLimitsSkillsAndValidationKeepsOldSettings() throws {
+    @MainActor func testSettingsSaveAppliesSecurityLimitsSkillsAndValidationKeepsOldSettings() async throws {
         let env = try environment()
         let model = SettingsModel(environment: env)
         model.draft.secretIdleLockMinutes = 10
@@ -231,7 +231,7 @@ final class SecretsSettingsBackupPresentationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(model.errors.count, 3)
         model.reset(); XCTAssertFalse(model.hasChanges)
     }
-    @MainActor func testDefaultCaptureKindSavesAndReloadsForAllSupportedKinds() throws {
+    @MainActor func testDefaultCaptureKindSavesAndReloadsForAllSupportedKinds() async throws {
         let env = try environment()
         let model = SettingsModel(environment: env)
         XCTAssertEqual(model.defaultCaptureKind, .memo)
@@ -266,7 +266,7 @@ final class SecretsSettingsBackupPresentationTests: XCTestCase {
         XCTAssertTrue(try env.search.search(SearchQuery(text: "fake-discard-canary")).isEmpty)
     }
 
-    @MainActor func testHotkeyAliasesAndRegistrationFailureKeepSavedSettings() throws {
+    @MainActor func testHotkeyAliasesAndRegistrationFailureKeepSavedSettings() async throws {
         let env = try environment()
         let model = SettingsModel(environment: env)
         let old = env.settings

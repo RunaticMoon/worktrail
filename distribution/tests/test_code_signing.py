@@ -1,7 +1,7 @@
 """Persistent release identity checks; all key material is newly generated or fake.
 
-Linux runs the isolated orchestration tests. Disposable macOS GitHub runners
-also sign distinct executables, without reading the login Keychain.
+Linux runs the isolated orchestration tests. macOS checks also sign distinct
+executables, without reading the login Keychain.
 """
 import base64
 import hashlib
@@ -218,12 +218,10 @@ class SigningTests(unittest.TestCase):
                     signing.sign(app, POLICY)
             command.assert_not_called()
 
-    def test_signing_refuses_to_modify_search_list_outside_disposable_runners(self):
-        for runner, github_actions in (('self-hosted', 'true'), ('', 'true'),
-                                       ('github-hosted', 'false'), ('github-hosted', '')):
-            with self.subTest(runner=runner, github_actions=github_actions):
-                with mock.patch.dict(os.environ, {'RUNNER_ENVIRONMENT': runner,
-                                                  'GITHUB_ACTIONS': github_actions}):
+    def test_github_jobs_refuse_to_sign_outside_disposable_runners(self):
+        for runner in ('self-hosted', ''):
+            with self.subTest(runner=runner):
+                with mock.patch.dict(os.environ, {'RUNNER_ENVIRONMENT': runner}):
                     with mock.patch.object(signing, 'command') as command:
                         with self.assertRaisesRegex(RuntimeError, 'disposable GitHub-hosted runner'):
                             signing.sign(self.app, POLICY)
@@ -249,7 +247,45 @@ class SigningTests(unittest.TestCase):
                 self.assertTrue(command.call_args_list)
                 self.assertTrue(all(call.args[0] == 'openssl' for call in command.call_args_list))
 
-    def mock_signing_commands(self, intercept=None):
+    def test_owner_mac_keeps_its_keychains_visible_and_concurrent_changes(self):
+        added = '/tmp/added by another app.keychain-db'
+
+        def other_app(state, args):
+            if args[0] == '/usr/bin/codesign' and added not in state['search_list']:
+                state['search_list'].insert(0, added)
+
+        state, run = self.mock_signing_commands(other_app, visible=True)
+        with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': '', 'RUNNER_ENVIRONMENT': ''}):
+            with mock.patch.object(signing, 'local_identity', return_value=self.p12) as identity:
+                with mock.patch.object(signing, 'command', side_effect=run):
+                    with mock.patch.object(signing, 'verify'):
+                        signing.sign(self.app, POLICY)
+        identity.assert_called_once_with(POLICY)
+        self.assertEqual(state['search_list'], [added] + state['previous'])
+        self.assertTrue(state['deleted'])
+
+    def test_github_never_falls_back_to_local_credentials(self):
+        with mock.patch.object(signing, 'local_identity') as identity:
+            with self.assertRaisesRegex(RuntimeError, 'identity is missing or invalid'):
+                signing.sign(self.app, POLICY)
+        identity.assert_not_called()
+
+    def test_credentials_must_exist_and_be_private(self):
+        with mock.patch.dict(os.environ, {signing.CREDENTIALS_VARIABLE: str(self.root)}):
+            with self.assertRaisesRegex(RuntimeError, 'credential is missing: developer-id.key'):
+                signing.credential('developer-id.key')
+            path = self.root / 'developer-id.key'
+            path.write_bytes(b'fake key')
+            for mode, allowed in ((0o644, False), (0o640, False), (0o600, True), (0o400, True)):
+                with self.subTest(mode=oct(mode)):
+                    path.chmod(mode)
+                    if allowed:
+                        self.assertEqual(signing.credential('developer-id.key'), path)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'only be readable by its owner'):
+                            signing.credential('developer-id.key')
+
+    def mock_signing_commands(self, intercept=None, visible=False):
         previous = ['/Users/fake/Library/Keychains/login.keychain-db',
                     '/tmp/another fake.keychain-db']
         state = {'previous': previous, 'search_list': previous.copy(),
@@ -284,7 +320,10 @@ class SigningTests(unittest.TestCase):
                 self.assertEqual(state['private'].read_bytes(), self.p12)
                 self.assertEqual(stat.S_IMODE(state['private'].stat().st_mode), 0o600)
             if args[0] == '/usr/bin/codesign':
-                self.assertEqual(state['search_list'], [str(state['keychain'])])
+                others = [path for path in state['search_list'] if path != str(state['keychain'])]
+                self.assertIn(str(state['keychain']), state['search_list'])
+                self.assertEqual(set(state['previous']) <= set(others), visible)
+                self.assertTrue(visible or not others)
                 self.assertEqual(args[args.index('--keychain') + 1], str(state['keychain']))
                 self.assertFalse(state['private'].exists())
             if args[:2] == ('/usr/bin/security', 'delete-keychain'):
@@ -541,9 +580,14 @@ class ProcessIsolationTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs['timeout'], 30)
 
 
-@unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
-                     and os.environ.get('GITHUB_ACTIONS') == 'true',
-                     'requires a disposable macOS GitHub-hosted runner')
+# Real codesign and Keychain checks. All identities, keychains and items are fresh and
+# fake; on the owner's Mac (scripts/check-macos.sh) they are opt-in.
+MACOS_CHECKS = sys.platform == 'darwin' and (
+    os.environ.get('WORKLOG_MACOS_SIGNING_CHECKS') == '1'
+    or (os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'))
+
+
+@unittest.skipUnless(MACOS_CHECKS, 'requires macOS and WORKLOG_MACOS_SIGNING_CHECKS=1')
 class MacOSSigningContinuityTests(unittest.TestCase):
     def test_updated_binary_satisfies_previous_release_requirement_but_another_signer_does_not(self):
         # No existing identity, certificate, private key, or login Keychain is read.
@@ -616,10 +660,8 @@ class MacOSSigningContinuityTests(unittest.TestCase):
                 signing.command('/usr/bin/security', 'delete-keychain', str(keychain))
 
 
-@unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
-                     and os.environ.get('GITHUB_ACTIONS') == 'true'
-                     and os.environ.get('WORKLOG_SIGNING_SMOKE_APP'),
-                     'requires a disposable macOS runner and WORKLOG_SIGNING_SMOKE_APP')
+@unittest.skipUnless(MACOS_CHECKS and os.environ.get('WORKLOG_SIGNING_SMOKE_APP'),
+                     'requires macOS signing checks and WORKLOG_SIGNING_SMOKE_APP')
 class MacOSPackagedAppSigningTests(unittest.TestCase):
     def test_packaged_app_loads_sparkle_after_hardened_runtime_signing(self):
         source = Path(os.environ['WORKLOG_SIGNING_SMOKE_APP']).resolve()

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Sign releases with the team's Apple Developer ID, without opening the login Keychain.
 
-Only a disposable keychain containing the dedicated release identity is used.
-Signing is restricted to disposable GitHub-hosted runners because codesign
-requires temporarily restricting the user keychain search list to this keychain.
-System certificate trust is never modified.
+Only a disposable keychain containing the dedicated release identity is used. On
+the owner's Mac it is appended to the keychain search list, so other apps keep
+working, and only that entry is removed afterwards. Disposable GitHub-hosted
+runners search nothing else. System certificate trust is never modified.
+
+The identity comes from files on the owner's Mac (credentials_directory) or, in
+the fallback GitHub workflow, from the WORKLOG_DEVELOPER_ID_P12 secret.
 
 The committed team ID pins the signer. Renewing the certificate within the team
 keeps the designated requirement, so Keychain approvals survive renewals.
@@ -15,6 +18,7 @@ import base64
 import hashlib
 import os
 import plistlib
+import re
 import secrets
 import shlex
 import subprocess
@@ -31,6 +35,8 @@ ENTITLEMENTS = Path(__file__).resolve().with_name('WorkLog.entitlements')
 # Public transport value, not a credential. macOS and OpenSSL disagree on an
 # empty PKCS#12 password. Confidentiality comes from GitHub Secrets, not this.
 PKCS12_PASSWORD = 'worklog-ci-container'
+CREDENTIALS_VARIABLE = 'WORKLOG_RELEASE_CREDENTIALS'
+DEFAULT_CREDENTIALS = '~/.appstoreconnect/worktrail-developer-id'
 # Signing order matters: nested code first, the enclosing framework last.
 SPARKLE = 'Contents/Frameworks/Sparkle.framework'
 SPARKLE_CODE = tuple(SPARKLE + '/Versions/B/' + path for path in (
@@ -140,15 +146,78 @@ def check_signer(public_pem, policy):
         raise RuntimeError('The signing identity does not belong to the pinned team')
 
 
+def require_modern_openssl():
+    version = re.match(rb'OpenSSL (\d+)\.', command('openssl', 'version'))
+    if not version or int(version[1]) < 3:
+        raise RuntimeError('OpenSSL 3 or later is required to package the signing identity.')
+
+
+def certificate_pem(path):
+    # Apple serves DER; OpenSSL 3 detects either encoding.
+    return command('openssl', 'x509', '-outform', 'PEM', input=Path(path).read_bytes())
+
+
+def package_identity(private_key, certificate, intermediate=b''):
+    """Build the PKCS#12. The temporary file contains only public certificates."""
+    with tempfile.TemporaryDirectory(prefix='worklog-public-cert-') as directory:
+        public = Path(directory) / 'certificates.pem'
+        public.write_bytes(certificate + intermediate)
+        return command(
+            'openssl', 'pkcs12', '-export', '-inkey', '/dev/stdin', '-in', str(public),
+            '-passout', 'pass:' + PKCS12_PASSWORD,
+            '-certpbe', 'PBE-SHA1-3DES', '-keypbe', 'PBE-SHA1-3DES', '-macalg', 'sha1', input=private_key)
+
+
+def check_identity(private_key, certificate, intermediate, policy=DEVELOPER_ID):
+    check_signer(certificate, policy)
+    if (command('openssl', 'pkey', '-pubout', input=private_key)
+            != command('openssl', 'x509', '-pubkey', '-noout', input=certificate)):
+        raise RuntimeError('The certificate was not issued for this private key.')
+    with tempfile.TemporaryDirectory(prefix='worklog-public-cert-') as directory:
+        issuer = Path(directory) / 'intermediate.pem'
+        issuer.write_bytes(intermediate)
+        try:
+            # Also rejects expired certificates. Apple marks its own extensions critical.
+            command('openssl', 'verify', '-ignore_critical', '-partial_chain',
+                    '-trusted', str(issuer), input=certificate)
+        except RuntimeError:
+            raise RuntimeError('The certificate is expired or was not issued by the intermediate.') from None
+
+
+def on_github():
+    return os.environ.get('GITHUB_ACTIONS') == 'true'
+
+
+def credential(name):
+    """Return a private file of the owner's credentials directory. Contents are never printed."""
+    path = Path(os.environ.get(CREDENTIALS_VARIABLE) or DEFAULT_CREDENTIALS).expanduser() / name
+    if not path.is_file():
+        raise RuntimeError('Release credential is missing: ' + name)
+    if path.stat().st_mode & 0o077:
+        raise RuntimeError('Release credential must only be readable by its owner: ' + name)
+    return path
+
+
+def local_identity(policy):
+    require_modern_openssl()
+    private_key = credential('developer-id.key').read_bytes()
+    certificate = certificate_pem(credential('developer-id.cer'))
+    intermediate = certificate_pem(credential('DeveloperIDG2CA.cer'))
+    check_identity(private_key, certificate, intermediate, policy)
+    return package_identity(private_key, certificate, intermediate)
+
+
 def load_identity(policy):
-    """Take the PKCS#12 out of the environment and pin its signer before any Keychain use."""
-    encoded = os.environ.pop(SECRET_NAME, '')
-    try:
-        identity = base64.b64decode(encoded, validate=True)
-        if not identity:
-            raise ValueError()
-    except ValueError:
-        raise RuntimeError('The dedicated code signing identity is missing or invalid') from None
+    """Read the identity and pin its signer before any Keychain use."""
+    if SECRET_NAME in os.environ or on_github():
+        try:
+            identity = base64.b64decode(os.environ.pop(SECRET_NAME, ''), validate=True)
+            if not identity:
+                raise ValueError()
+        except ValueError:
+            raise RuntimeError('The dedicated code signing identity is missing or invalid') from None
+    else:
+        identity = local_identity(policy)
     public_pem = command('openssl', 'pkcs12', '-passin', 'pass:' + PKCS12_PASSWORD, '-clcerts', '-nokeys',
                          input=identity)
     check_signer(public_pem, policy)
@@ -161,8 +230,8 @@ def signing_arguments(policy):
     """Yield codesign arguments bound to a disposable keychain, then restore and delete it."""
     if sys.platform != 'darwin':
         raise RuntimeError('App code signing requires macOS')
-    if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
-        raise RuntimeError('Signing requires a disposable GitHub-hosted runner')
+    if on_github() and os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise RuntimeError('GitHub jobs may only sign on a disposable GitHub-hosted runner')
     identity, fingerprint = load_identity(policy)
     with tempfile.TemporaryDirectory(prefix='worklog-signing-') as temporary:
         directory = Path(temporary)
@@ -184,13 +253,18 @@ def signing_arguments(policy):
             command('/usr/bin/security', 'set-key-partition-list', '-S', 'apple-tool:,apple:',
                     '-s', '-k', password, keychain)
             # --keychain only RESTRICTS a search; it does not add the keychain
-            # to the search list (Apple DTS forums/thread/728073). Exclude all
-            # pre-existing keychains while resolving the dedicated identity.
-            command('/usr/bin/security', 'list-keychains', '-d', 'user', '-s', keychain)
+            # to the search list (Apple DTS forums/thread/728073). On the owner's
+            # Mac other apps must still find their keychains, so only append it.
+            visible = [] if on_github() else previous_keychains
+            command('/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *visible, keychain)
             yield ('/usr/bin/codesign', '--force', '--sign', fingerprint, '--keychain', keychain,
                    '--timestamp' if policy.apple else '--timestamp=none')
         finally:
             try:
+                if not on_github():
+                    # Keep keychains that another app added or removed in the meantime.
+                    previous_keychains = [path for path in keychain_search_list()
+                                          if os.path.realpath(path) != os.path.realpath(keychain)]
                 command('/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *previous_keychains)
                 if keychain_search_list() != previous_keychains:
                     raise RuntimeError('The original keychain search list was not restored')

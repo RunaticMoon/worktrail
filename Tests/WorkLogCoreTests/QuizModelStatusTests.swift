@@ -29,7 +29,7 @@ final class QuizModelStatusTests: XCTestCase {
 
     // MARK: - 상태 라벨 매핑
 
-    @MainActor func testJobStatusLabelsCoverAllCasesInKorean() {
+    @MainActor func testJobStatusLabelsCoverAllCasesInKorean() async {
         let expected: [(AIJobStatus, String)] = [
             (.queued, "대기 중"),
             (.running, "실행 중"),
