@@ -1,6 +1,6 @@
 #!/bin/bash
-# macOS에서 WorkLog.app을 버전별 DMG로 묶는다 (Developer ID·공증 없음).
-# 릴리즈는 WORKLOG_REQUIRE_STABLE_SIGNATURE=1로 고정 인증서 서명을 검증한다.
+# macOS에서 WorkLog.app을 버전별 DMG로 묶는다. DMG 서명·공증은 릴리즈 workflow의 별도 step이 한다.
+# 릴리즈는 WORKLOG_REQUIRE_STABLE_SIGNATURE=1로 앱의 Developer ID 서명을 검증한다.
 #
 # 사용법: scripts/build-dmg.sh [--skip-build]
 #   --skip-build  .build/app/WorkLog.app 이 이미 있을 때 앱 빌드를 생략한다.

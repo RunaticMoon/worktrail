@@ -1,10 +1,11 @@
 #!/bin/bash
-# macOS에서 버전별 DMG 내용을 검증한다 (서명 무결성 검사, Developer ID·공증 아님).
+# macOS에서 버전별 DMG 내용을 검증한다 (릴리즈는 Developer ID 서명·공증까지 검사).
 #
 # 사용법: distribution/verify-dmg.sh <dmg> <version>
 # 검사: WorkLog.app 정확히 하나, Applications -> /Applications 심볼릭 링크,
 #       CFBundleShortVersionString == <version>, CFBundleIdentifier == dev.worklog.WorkLog,
 #       CFBundleExecutable이 arm64, codesign --verify --deep --strict 통과.
+# WORKLOG_REQUIRE_STABLE_SIGNATURE=1이면 앱·DMG의 팀 서명, 공증, DMG에 첨부된 공증 티켓도 검사한다.
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -83,6 +84,8 @@ PY
 codesign --verify --deep --strict "$APP" || { echo "코드 서명 검증에 실패했습니다." >&2; exit 1; }
 if [[ "${WORKLOG_REQUIRE_STABLE_SIGNATURE:-0}" == "1" ]]; then
     python3 "$ROOT/distribution/code_signing.py" verify "$APP"
+    python3 "$ROOT/distribution/code_signing.py" verify-notarized "$APP"
+    python3 "$ROOT/distribution/code_signing.py" verify-dmg "$DMG"
 fi
 
 # Exercise the bundled executable/rpath on macOS without starting the app's storage,

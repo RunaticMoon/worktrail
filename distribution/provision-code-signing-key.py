@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
-"""Create a NEW persistent WorkLog code-signing identity for GitHub Actions.
+"""Register the team's Developer ID Application identity for GitHub Actions.
 
-Requires an authenticated gh CLI and OpenSSL 3. No existing private keys or
-Keychain items are read. Newly generated private material stays in memory and
-subprocess stdin; only the public certificate is saved to disk and committed.
+Requires an authenticated gh CLI and OpenSSL 3 or later. Apple only lets the
+Account Holder issue the certificate, so its files are inputs here:
 
-The PKCS#12 is encrypted at rest by GitHub Actions Secrets. Its fixed public
-transport password avoids macOS/OpenSSL empty-password interoperability issues;
-the password itself does not provide confidentiality.
-Its 3DES/SHA-1 container encoding supports macOS security import; the RSA 3072
-certificate itself is signed with SHA-256. This self-signed identity supplies
-continuity across updates, not Apple Developer ID or notarization.
+    provision-code-signing-key.py --key developer-id.key \\
+        --certificate developer-id.cer --intermediate DeveloperIDG2CA.cer
+
+Nothing is registered unless the certificate belongs to the pinned team, matches
+the private key and was issued by the intermediate. No Keychain item is read. The
+PKCS#12 only exists in memory and subprocess stdin; GitHub Actions Secrets
+protects it, since its transport password is public. Its 3DES/SHA-1 container
+encoding is what macOS `security import` supports.
 """
+import argparse
 import base64
 import json
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from code_signing import DEVELOPER_ID, PKCS12_PASSWORD, SECRET_NAME, check_signer  # noqa: E402
+
 REPOSITORY = 'RunaticMoon/worktrail'
-SECRET_NAME = 'WORKLOG_CODESIGN_P12'
-PUBLIC_FILE = Path(__file__).resolve().with_name('code-signing-cert.pem')
-IDENTITY_NAME = 'WorkLog Persistent Code Signing'
-PKCS12_PASSWORD = 'worklog-ci-container'
 
 
 def command(*args, input=None):
@@ -37,36 +39,45 @@ def command(*args, input=None):
     return result.stdout
 
 
-def generate_identity():
-    if not command('openssl', 'version').startswith(b'OpenSSL 3.'):
-        raise RuntimeError('OpenSSL 3 is required to create the signing identity.')
-    private_key = command('openssl', 'genpkey', '-algorithm', 'RSA',
-                          '-pkeyopt', 'rsa_keygen_bits:3072')
-    certificate = command(
-        'openssl', 'req', '-new', '-x509', '-key', '/dev/stdin',
-        '-sha256', '-days', '36525', '-subj', '/CN=' + IDENTITY_NAME + '/O=WorkLog',
-        '-addext', 'basicConstraints=critical,CA:FALSE',
-        '-addext', 'keyUsage=critical,digitalSignature',
-        '-addext', 'extendedKeyUsage=critical,codeSigning', input=private_key,
-    )
-    # OpenSSL needs separate certificate and private-key inputs for PKCS#12.
-    # The temporary file contains only the public certificate.
+def require_modern_openssl():
+    version = re.match(rb'OpenSSL (\d+)\.', command('openssl', 'version'))
+    if not version or int(version[1]) < 3:
+        raise RuntimeError('OpenSSL 3 or later is required to package the signing identity.')
+
+
+def certificate_pem(path):
+    # Apple serves DER; OpenSSL 3 detects either encoding.
+    return command('openssl', 'x509', '-outform', 'PEM', input=Path(path).read_bytes())
+
+
+def package_identity(private_key, certificate, intermediate=b''):
+    """Build the PKCS#12. The temporary file contains only public certificates."""
     with tempfile.TemporaryDirectory(prefix='worklog-public-cert-') as directory:
-        public_path = Path(directory) / 'certificate.pem'
-        public_path.write_bytes(certificate)
-        pkcs12 = command(
-            'openssl', 'pkcs12', '-export', '-inkey', '/dev/stdin',
-            '-in', str(public_path), '-name', IDENTITY_NAME,
+        public = Path(directory) / 'certificates.pem'
+        public.write_bytes(certificate + intermediate)
+        return command(
+            'openssl', 'pkcs12', '-export', '-inkey', '/dev/stdin', '-in', str(public),
             '-passout', 'pass:' + PKCS12_PASSWORD,
-            '-certpbe', 'PBE-SHA1-3DES', '-keypbe', 'PBE-SHA1-3DES',
-            '-macalg', 'sha1', input=private_key,
-        )
-    return certificate, pkcs12
+            '-certpbe', 'PBE-SHA1-3DES', '-keypbe', 'PBE-SHA1-3DES', '-macalg', 'sha1', input=private_key)
 
 
-def provision():
-    if PUBLIC_FILE.exists() or PUBLIC_FILE.is_symlink():
-        raise RuntimeError('Public certificate already exists. Refusing automatic key rotation.')
+def check_identity(private_key, certificate, intermediate, policy=DEVELOPER_ID):
+    check_signer(certificate, policy)
+    if (command('openssl', 'pkey', '-pubout', input=private_key)
+            != command('openssl', 'x509', '-pubkey', '-noout', input=certificate)):
+        raise RuntimeError('The certificate was not issued for this private key.')
+    with tempfile.TemporaryDirectory(prefix='worklog-public-cert-') as directory:
+        issuer = Path(directory) / 'intermediate.pem'
+        issuer.write_bytes(intermediate)
+        try:
+            # Also rejects expired certificates. Apple marks its own extensions critical.
+            command('openssl', 'verify', '-ignore_critical', '-partial_chain',
+                    '-trusted', str(issuer), input=certificate)
+        except RuntimeError:
+            raise RuntimeError('The certificate is expired or was not issued by the intermediate.') from None
+
+
+def secret_exists():
     try:
         names = json.loads(command('gh', 'secret', 'list', '--repo', REPOSITORY, '--json', 'name'))
         if not isinstance(names, list) or any(not isinstance(item, dict) or
@@ -74,24 +85,28 @@ def provision():
             raise ValueError()
     except ValueError:
         raise RuntimeError('Unable to validate existing GitHub secret names.') from None
-    if any(item['name'] == SECRET_NAME for item in names):
-        raise RuntimeError('Code-signing secret already exists. Refusing to overwrite it.')
-    certificate, pkcs12 = generate_identity()
-    # Reserve the public file before uploading so concurrent invocations in the
-    # same checkout cannot replace one another's newly registered identity.
-    with PUBLIC_FILE.open('xb') as public_file:
-        public_file.write(certificate)
-    try:
-        command('gh', 'secret', 'set', SECRET_NAME, '--repo', REPOSITORY,
-                input=base64.b64encode(pkcs12))
-    except RuntimeError:
-        PUBLIC_FILE.unlink()
-        raise
-    print('Persistent code-signing secret registered; public certificate saved to ' + str(PUBLIC_FILE))
+    return any(item['name'] == SECRET_NAME for item in names)
+
+
+def provision(key, certificate, intermediate, renew=False, policy=DEVELOPER_ID):
+    require_modern_openssl()
+    private_key = Path(key).read_bytes()
+    certificate, intermediate = certificate_pem(certificate), certificate_pem(intermediate)
+    check_identity(private_key, certificate, intermediate, policy)
+    if secret_exists() and not renew:
+        raise RuntimeError('Code-signing secret already exists. Pass --renew to replace it.')
+    command('gh', 'secret', 'set', SECRET_NAME, '--repo', REPOSITORY,
+            input=base64.b64encode(package_identity(private_key, certificate, intermediate)))
+    print('Developer ID signing secret registered: ' + SECRET_NAME)
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Register the Developer ID signing identity.')
+    for name in ('key', 'certificate', 'intermediate'):
+        parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--renew', action='store_true', help='replace the registered identity')
+    arguments = parser.parse_args()
     try:
-        provision()
-    except (RuntimeError, OSError, ValueError) as error:
-        sys.exit(str(error))
+        provision(**vars(arguments))
+    except (RuntimeError, OSError) as error:
+        sys.exit(str(error) if type(error) is RuntimeError else type(error).__name__)
