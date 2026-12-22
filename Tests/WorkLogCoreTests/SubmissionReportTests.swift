@@ -146,6 +146,22 @@ final class SubmissionReportTests: XCTestCase {
         XCTAssertEqual(draft.reviewNotes, ["보류: 보류업무", "취소: 취소업무"])
     }
 
+    func testRecordedTasksOutsideReportableStatusAreExplained() {
+        let planned = makeTask("t-plan", title: "시작 안 누른 업무", statusAtCutoff: .planned,
+                               activitySourceIds: ["activity:a1"])
+        let doneBefore = makeTask("t-old", title: "이전에 끝낸 업무", statusAtCutoff: .completed,
+                                  activitySourceIds: ["activity:a2"])
+        let untouched = makeTask("t-idle", title: "기록 없는 예정", statusAtCutoff: .planned)
+        let draft = SubmissionComposer.compose(makeFacts(
+            tasks: [planned, doneBefore, untouched],
+            sources: [makeSource("activity:a1"), makeSource("activity:a2")]))
+
+        XCTAssertTrue(allItems(draft).isEmpty, "상태를 추정해 실적으로 바꾸지 않는다")
+        XCTAssertEqual(draft.reviewNotes.count, 2)
+        XCTAssertTrue(draft.reviewNotes[0].hasPrefix("상태 확인: 시작 안 누른 업무"))
+        XCTAssertTrue(draft.reviewNotes[1].hasPrefix("상태 확인: 이전에 끝낸 업무"))
+    }
+
     // MARK: - 5. REP-T02 / WEEK-03: 다중 프로젝트 공통 업무
 
     func testRepT02CommonTaskNotRepeated() {
@@ -340,6 +356,22 @@ final class SubmissionReportTests: XCTestCase {
         ])
         let findings = SubmissionValidator.validate(draft, facts: facts)
         XCTAssertTrue(codes(findings).contains("unknown_url"))
+    }
+
+    func testValidateAllowsURLsFromTaskTitleChecklistAndPlanLabel() {
+        let task = makeTask("t1", title: "리뷰 https://example.com/pr/1", statusAtCutoff: .inProgress,
+                            checklist: [FactChecklistItem(id: "c1", text: "확인 https://example.com/c", projectIds: [],
+                                                          doneAtCutoff: false)])
+        let facts = makeFacts(tasks: [task], confirmedPlans: [
+            FactPlanItem(planItemIds: ["p1"], taskId: "t1", scopeType: .wholeTask, scopeId: nil,
+                         labels: ["배포 https://example.com/plan"])
+        ])
+        var draft = SubmissionComposer.compose(facts)
+        XCTAssertFalse(SubmissionValidator.hasErrors(SubmissionValidator.validate(draft, facts: facts)))
+        draft.groups[0].items[0].text = "리뷰와 확인 https://example.com/c"
+        XCTAssertFalse(codes(SubmissionValidator.validate(draft, facts: facts)).contains("unknown_url"))
+        draft.groups[0].items[0].text = "리뷰 https://example.com/pr/2"
+        XCTAssertTrue(codes(SubmissionValidator.validate(draft, facts: facts)).contains("unknown_url"))
     }
 
     func testValidateCategoryMismatchInProgressWrittenAsCompleted() {

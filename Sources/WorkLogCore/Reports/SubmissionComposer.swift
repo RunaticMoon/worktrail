@@ -93,6 +93,11 @@ public enum SubmissionComposer {
             switch task.statusAtCutoff {
             case .onHold: reviewNotes.append("보류: \(task.title)")
             case .cancelled: reviewNotes.append("취소: \(task.title)")
+            // 상태를 추정해 실적으로 바꾸지 않되, 기록이 있는 업무가 말없이 빠지지 않게 알린다.
+            case .planned where !task.activitySourceIds.isEmpty:
+                reviewNotes.append("상태 확인: \(task.title) — 지난주 진행 기록이 있지만 상태가 예정이라 실적에서 제외했습니다. 진행한 업무라면 시작일을 지난주로 기록하세요.")
+            case .completed where task.completionDatesInRange.isEmpty && !task.activitySourceIds.isEmpty:
+                reviewNotes.append("상태 확인: \(task.title) — 지난주 진행 기록이 있지만 그 전에 완료한 업무라 실적에서 제외했습니다. 다시 진행했다면 재개일을 기록하세요.")
             default: break
             }
         }

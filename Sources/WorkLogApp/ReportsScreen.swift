@@ -198,7 +198,10 @@ private struct ReportWorkspace: View {
         }
         .onChange(of: isEditing) { _, editing in editorFocused = editing }
         .onChange(of: model.pendingRegeneration?.id) { _, _ in comparisonExpanded = false }
-        .onChange(of: plan?.items) { _, _ in model.checkStale() }
+        .onChange(of: plan?.items) { _, _ in
+            // Switching weeks also replaces the items; prepareScreen refreshes that week itself.
+            if isWeekly, !isPreparingScreen { Task { await model.refreshUntouchedDraft() } } else { model.checkStale() }
+        }
         .onChange(of: quiz?.recorded) { _, _ in model.checkStale() }
     }
 

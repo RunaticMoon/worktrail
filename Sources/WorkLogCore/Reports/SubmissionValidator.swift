@@ -21,7 +21,10 @@ public enum SubmissionValidator {
         let knownPlanItemIds = Set(facts.confirmedPlans.flatMap(\.planItemIds))
         let confirmedPlanTaskIds = Set(facts.confirmedPlans.map(\.taskId))
         let sourceIds = facts.sourceIds
-        let knownURLs = Set(facts.sources.flatMap(\.sourceUrls))
+        // 초안 문구는 업무 제목·체크리스트·계획 문구에서 나오므로 거기 적힌 URL도 입력에 있는 URL이다.
+        let factTexts = facts.tasks.flatMap { [$0.title] + $0.checklist.map(\.text) }
+            + facts.confirmedPlans.flatMap(\.labels)
+        let knownURLs = Set(facts.sources.flatMap(\.sourceUrls) + factTexts.flatMap(extractURLs(from:)))
         let sourceById = Dictionary(facts.sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         let allItems = draft.groups.flatMap(\.items)
