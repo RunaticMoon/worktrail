@@ -608,8 +608,12 @@ import WorkLogCore
     private func evidence(_ detail: TaskDetail) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("시작일: \(detail.firstStartedOn.map { KoreanDateLabel.monthDayWeekday($0, calendar: model.workCalendar, includeYear: true) } ?? "기록 없음")")
+                .fixedSize(horizontal: false, vertical: true)
             if detail.completionDates.isEmpty { Text("완료 이력 없음").foregroundStyle(WorkLogTheme.muted) }
-            ForEach(Array(detail.completionDates.enumerated()), id: \.offset) { _, date in Text("완료 이력: \(KoreanDateLabel.monthDayWeekday(date, calendar: model.workCalendar, includeYear: true))") }
+            ForEach(Array(detail.completionDates.enumerated()), id: \.offset) { _, date in
+                Text("완료 이력: \(KoreanDateLabel.monthDayWeekday(date, calendar: model.workCalendar, includeYear: true))")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(model.statusEvents) { event in
                 let eventDate = KoreanDateLabel.monthDayWeekday(event.effectiveDate, calendar: model.workCalendar, includeYear: true)
                 VStack(alignment: .leading, spacing: 4) {

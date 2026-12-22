@@ -1,9 +1,9 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 09:26 KST (기준 커밋: `213c798`, v0.18.0 릴리즈 워크플로 진행 중 · Cycle 4 통합 완료)
+최종 갱신: 2026-12-22 15:10 KST (기준 커밋: `ffce87a`, v0.18.0 정식 배포 완료 · Cycle 4 PR #112 머지 완료 · Cycle 5 통합 완료)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
-> 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle2.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
+> 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle5.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
 
 ---
 
@@ -155,7 +155,7 @@
 - **제안**: `taskRowLabel` 한국어 날짜 통일, 줄바꿈·단축키 VoiceOver·회의 버튼 툴팁 보강.
 
 #### UX-15 · `SearchScreen` 좁은 창 상단 범위 바 `ViewThatFits` 래핑(App)
-- **상태**: 완료 (Ticket 4-4 · Cycle 4 PR)
+- **상태**: 완료 (Ticket 4-4 · PR #112)
 - **화면**: 검색 (`SearchScreen`)
 - **파일:줄**: `Sources/WorkLogApp/SearchScreen.swift:81-86`
 - **문제**: 상단 `HStack`에 5개 세그먼트 `scopePicker`(최대 600pt)와 `회의 (로컬)` 버튼이 고정 배치되어 960pt 창이나 `SearchPanel`에서 가로 압박 발생.
@@ -165,8 +165,74 @@
 
 ---
 
+### [중간] Cycle 5 대상 — 주제: 기록 상세·이력·검색·근거·문서 한국어 날짜 통일·대비 높이기·좁은 폭 줄바꿈·접근성 (`improve/ux-cycle-5-detail-dates-a11y`)
+
+#### UX-16 · `MemoDetailScreen` 한국어 날짜·`"개정"` 용어 통일·대비 높이기 경고·좁은 시트 래핑·툴팁(App)
+- **상태**: 완료 (Ticket 5-1 · Cycle 5 PR)
+- **화면**: 메모 상세 (`MemoDetailScreen`)
+- **파일:줄**: `Sources/WorkLogApp/MemoDetailScreen.swift:35-44`, `66-133`, `222-229`
+- **문제**: 업무일·변경 이력에 원시 ISO 날짜와 영어 `"revision"` 혼용, 빈 프로젝트/태그 시 `"프로젝트: "` 공백 노출, 개정 불일치 경고에 대비 높이기 미적용(`.orange`), 연결 결정 버튼 고정 `HStack`, `timestamp(_:)` 매 렌더 `DateFormatter` 생성.
+- **근거**: 코드 근거·미확인 (`MemoDetailScreen.swift`)
+- **영향**: 날짜·용어 일관성 저하, 대비 높이기 가독성·좁은 시트 깨짐.
+- **제안**: `KoreanDateLabel` 및 `"개정"` 통일, `StatusTone.warning`/대비 높이기 적용, 빈 목록 `"없음"`, `ViewThatFits`·`DateFormatter` 캐싱·툴팁 보강.
+
+#### UX-17 · `TaskDetailScreen` 진행 기록·이력 한국어 날짜 통일 및 좁은 `activityComposer` 래핑(App)
+- **상태**: 완료 (Ticket 5-2 · Cycle 5 PR)
+- **화면**: 업무 상세 (`TaskDetailScreen`)
+- **파일:줄**: `Sources/WorkLogApp/TaskDetailScreen.swift:508-605`
+- **문제**: 진행 기록·시작일·완료 이력·상태 정정 이력(화면+VoiceOver)에 원시 `.iso` 노출, `activityComposer` 상/하단 행이 고정 `HStack`.
+- **근거**: 코드 근거·미확인 (`TaskDetailScreen.swift:508-605`)
+- **영향**: 업무 상세 상단(한국어 날짜)과 하단 이력(ISO) 불일치, 좁은 시트 압박.
+- **제안**: 이력·근거 날짜를 `KoreanDateLabel`로 통일(`task-notification-navigation-check.js` 호환 저장 안내 문구는 유지), `activityComposer`에 `ViewThatFits` 및 줄바꿈 적용.
+
+#### UX-18 · `TaskEditingSheets` 상태 정정 한국어 날짜·충돌 줄바꿈·취소/저장 툴팁(App)
+- **상태**: 완료 (Ticket 5-3 · Cycle 5 PR)
+- **화면**: 업무 편집 시트 (`TaskEditingSheets`)
+- **파일:줄**: `Sources/WorkLogApp/TaskEditingSheets.swift:36-48`, `72-90`, `120-156`
+- **문제**: `StatusCorrectionEditor` 원래 기록이 원시 `.iso`, 충돌 목록/범위 안내에 줄바꿈 누락, 3개 시트 취소/저장 버튼 툴팁 누락.
+- **근거**: 코드 근거·미확인 (`TaskEditingSheets.swift`)
+- **영향**: 날짜 불일치 및 긴 충돌 안내 가독성 저하.
+- **제안**: `KoreanDateLabel` 적용, 줄바꿈 및 `.worklogHelp` 보강.
+
+#### UX-19 · `SearchScreen` 검색 결과·원문 시트 한국어 날짜 통일·VoiceOver·좁은 헤더(App)
+- **상태**: 완료 (Ticket 5-4 · Cycle 5 PR)
+- **화면**: 검색 (`SearchScreen`, `SourceRecordSheet`)
+- **파일:줄**: `Sources/WorkLogApp/SearchScreen.swift:900-922`, `1027-1039`, `1225-1260`
+- **문제**: 검색 결과 행(화면+VoiceOver)과 `SourceRecordSheet`가 원시 `.iso` 날짜 노출, 장식 아이콘 VoiceOver 미숨김, `SourceRecordSheet` 상단 바 고정 `HStack`.
+- **근거**: 코드 근거·미확인 (`SearchScreen.swift`)
+- **영향**: 날짜·VoiceOver 불일치 및 좁은 시트 헤더 압박.
+- **제안**: `KoreanDateLabel` 통일, 장식 아이콘 `.accessibilityHidden(true)`, `SourceRecordSheet` 상단 `ViewThatFits` 및 닫기 툴팁 추가.
+
+#### UX-20 · `ReportsScreen` 상세 성과 근거 한국어 날짜 및 긴 문구 줄바꿈(App)
+- **상태**: 완료 (Ticket 5-5 · Cycle 5 PR)
+- **화면**: 성과자료 (`ReportsScreen`)
+- **파일:줄**: `Sources/WorkLogApp/ReportsScreen.swift:737-750`
+- **문제**: `상세 성과 근거`의 업무일이 원시 `.iso`이고 긴 근거 본문·메타데이터에 줄바꿈 누락.
+- **근거**: 코드 근거·미확인 (`ReportsScreen.swift:737-750`)
+- **영향**: 보고서 본문/기간(한국어 날짜)과 근거(ISO) 불일치.
+- **제안**: `KoreanDateLabel` 통일 및 `.fixedSize(horizontal: false, vertical: true)` 보강.
+
+#### UX-21 · `MarkdownDocumentView` 제목/인용구 줄바꿈 및 코드 블록 언어 VoiceOver(App)
+- **상태**: 완료 (Ticket 5-6 · Cycle 5 PR)
+- **화면**: 성과자료·리포트 보관함 (`MarkdownDocumentView`)
+- **파일:줄**: `Sources/WorkLogApp/MarkdownDocumentView.swift:88-122`
+- **문제**: `.heading`과 `.quote`에 `.fixedSize(horizontal: false, vertical: true)` 누락, `.code`의 VoiceOver 라벨에 언어명 미포함.
+- **근거**: 코드 근거·미확인 (`MarkdownDocumentView.swift:88-122`)
+- **영향**: 960pt 좁은 창에서 긴 한국어 제목·인용구 잘림 가능성 및 코드 블록 안내 부족.
+- **제안**: `.heading`·`.quote` 줄바꿈 보강 및 코드 블록 언어 VoiceOver 라벨 적용.
+
+---
+
+### [낮음] 후속 후보 — 추후 관찰·검토 대상
+- `GraphScreen.swift:477`: 노드 인스펙터 날짜(`node.date.iso`) 한국어화(`GraphModel`에 `workCalendar` 노출 필요 여부 확인)
+- `TaskNotificationScheduler.swift:71`: 마감 알림 문구 원시 ISO 날짜 검토(알림 테스트/스크립트 의존성 확인 필요)
+- `BackupScreen` · `SettingsScreen` · `SourceActivityDetailView` · `CapturePanel` 960pt/VoiceOver/문구 일관성 추가 점검
+
+---
+
 ## 완료 이력
-- **Release v0.18.0 — PR #111 (`213c798`, 2026-12-22 09:10 KST 머지)**: `VERSION` `0.17.0` → `0.18.0`, `macos-release.yml` 정식 배포 실행 중(PR #107, #108, #109, #110 포함).
+- **Cycle 4 — PR #112 (`ffce87a`, 2026-12-22 09:48 KST 머지)**: UX-11 ~ UX-15 완료 (`TaskListScreen` 중복 VoiceOver 마감 문구 수정·`ViewThatFits`, `TaskDetailScreen` 마감 지남 경고·한국어 날짜 통일, `ProjectsScreen` VoiceOver 한국어 날짜·줄바꿈·툴팁, `SearchScreen` 상단 범위 바 `ViewThatFits`, `SubmissionReportRichView` 제목 줄바꿈·항목 VoiceOver + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,294/1,294 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle4.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(11m35s).
+- **Release v0.18.0 — PR #111 (`213c798`, 2026-12-22 09:10 KST 머지 · 09:53 KST 정식 배포 완료)**: `VERSION` `0.17.0` → `0.18.0`, `macos-release.yml` Run `50932399456` 통과, `WorkLog-0.18.0-arm64.dmg` · `release-manifest.json` · `appcast.xml` 정식 릴리즈 게시 완료(PR #107, #108, #109, #110 포함).
 - **Cycle 3 — PR #110 (`c8891f9`, 2026-12-22 04:07 KST 머지)**: UX-09 ~ UX-10 완료 (Ticket 3-1 `QuizModel` 한국어 작업 상태 라벨 + `QuizModelStatusTests`, Ticket 3-2 `QuizCard` AI 미연결 `설정에서 연결`·`WorkCalendar` 명시·줄바꿈, Ticket 3-3 `ReportLibraryScreen` 확정본 배지 VoiceOver 라벨·`⇧⌘C` 복사 단축키 + 읽기 전용 교차 검토 반영 `ReportsScreen.aiJobStatusTitle` 단일화). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,294/1,294 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle3.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(12m10s). 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.
 - **Cycle 2 — PR #109 (`7cb5a06`, 2026-12-22 03:37 KST 머지)**: UX-05 ~ UX-08 완료 (Ticket 2-1 `ReportsModel` 제출 전 점검·지난주 대비·다음 행동 안내 + `ReportsReviewSummaryTests`, Ticket 2-2 `PlanScreen` 좁은 창 `ViewThatFits`, Ticket 2-3 `ReportDiffView` 줄 수 요약·대비 높이기, Ticket 2-4 `ReportsScreen` 제출 전 점검·원문/미리보기 토글·상단 상태 피드백, Ticket 2-5 `ReportsScreen` 버전 배지·재생성 카드·AI 설정 복구 링크·아이콘 버튼·단축키 안내 + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,279/1,279 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle2.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(11m25s). 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.
 - **Cycle 1 — PR #107 (`a887155`, 2026-12-22 02:27 KST 머지)**: UX-01 ~ UX-04 완료 (Ticket 1-1 `DayViewModel` 일일·주간 요약, Ticket 1-2 `DayScreen` 요약 스트립·주간/일간 연결, Ticket 1-3 `DayScreen` 마감 지남·기록 유무·빈 상태 복구·VoiceOver, Ticket 1-4 `ReportRangeLabel` 포함 범위 한국어화 및 일간/기간 버튼 비활성화). 검증: macOS 26 SDK `swift build --build-tests` 통과, `swift test` 1,276/1,276 통과, `distribution/tests` 60/60 OK(5 skip), GitHub Actions `macOS build/build-and-test` 통과. 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.

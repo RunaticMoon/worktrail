@@ -741,10 +741,10 @@ private struct ReportWorkspace: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(row.sourceId) · 원본 버전 \(row.sourceRevision)").font(.caption).foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
                     if let source = model.sources.first(where: { $0.id == row.sourceId }) {
-                        if let date = source.workDate { Text("업무일: \(KoreanDateLabel.monthDayWeekday(date, calendar: calendar, includeYear: true))").font(.callout) }
+                        if let date = source.workDate { Text("업무일: \(KoreanDateLabel.monthDayWeekday(date, calendar: calendar, includeYear: true))").font(.callout).fixedSize(horizontal: false, vertical: true) }
                         Text(source.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8).accessibilityElement(children: .combine)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
             }
         }
     }
