@@ -97,6 +97,33 @@ final class ReportsUXTests: XCTestCase {
         XCTAssertEqual(provider.runCount, 0)
     }
 
+    /// 예전 작성 기준으로 만든 초안은 원본이 그대로여도 한 번만 갱신하고, 수정본은 보존한다.
+    @MainActor func testReentryRefreshesUntouchedDraftFromOlderRulesOnce() async throws {
+        for edited in [false, true] {
+            let env = try environment()
+            let task = try env.tasks.createTask(title: "시작 안 누른 업무", initialStatus: .planned, workDate: prior)
+            _ = try env.tasks.addActivity(taskId: task.id, body: "진행함", workDate: prior)
+            let facts = try env.factsBuilder.submissionFacts(reportDate: monday, knownAt: env.options.clock.now())
+            let report = try env.reportStore.ensureReport(
+                family: .submission, periodType: .weekly, periodKey: monday.iso,
+                range: facts.range, planRange: facts.planRange)
+            let saved = try env.reportStore.saveGenerated(
+                reportId: report.id, facts: facts,
+                draft: GeneratedDraft(content: "", structuredJSON: try StableJSON.string(SubmissionDraft(groups: [])),
+                                      warnings: [], generator: "deterministic", evidence: []),
+                mode: .automatic)
+            if edited, case .created(let version) = saved {
+                _ = try env.reports.edit(versionId: version.id, content: "직접 쓴 본문")
+            }
+
+            let model = ReportsModel(environment: env)
+            await model.ensureDraftForCurrentPeriod()
+            await model.ensureDraftForCurrentPeriod()
+            XCTAssertEqual(model.content, edited ? "직접 쓴 본문" : "기타\n진행 시작 안 누른 업무")
+            XCTAssertEqual(try versionCount(env, reportId: report.id), edited ? 1 : 2)
+        }
+    }
+
     @MainActor func testReentryKeepsEditedConfirmedAndUnsavedContent() async throws {
         let env = try environment()
         let model = ReportsModel(environment: env)

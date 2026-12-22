@@ -146,17 +146,21 @@ final class SubmissionReportTests: XCTestCase {
         XCTAssertEqual(draft.reviewNotes, ["보류: 보류업무", "취소: 취소업무"])
     }
 
-    func testRecordedTasksOutsideReportableStatusAreExplained() {
+    func testRecordedPlannedTaskIsReportedAsInProgressAndExplained() {
         let planned = makeTask("t-plan", title: "시작 안 누른 업무", statusAtCutoff: .planned,
                                activitySourceIds: ["activity:a1"])
         let doneBefore = makeTask("t-old", title: "이전에 끝낸 업무", statusAtCutoff: .completed,
                                   activitySourceIds: ["activity:a2"])
         let untouched = makeTask("t-idle", title: "기록 없는 예정", statusAtCutoff: .planned)
-        let draft = SubmissionComposer.compose(makeFacts(
-            tasks: [planned, doneBefore, untouched],
-            sources: [makeSource("activity:a1"), makeSource("activity:a2")]))
+        let facts = makeFacts(tasks: [planned, doneBefore, untouched],
+                              sources: [makeSource("activity:a1"), makeSource("activity:a2")])
+        let draft = SubmissionComposer.compose(facts)
 
-        XCTAssertTrue(allItems(draft).isEmpty, "상태를 추정해 실적으로 바꾸지 않는다")
+        let items = allItems(draft)
+        XCTAssertEqual(items.map(\.text), ["시작 안 누른 업무"])
+        XCTAssertEqual(items.first?.category, .inProgress)
+        XCTAssertEqual(items.first?.evidenceIds, ["activity:a1"])
+        XCTAssertFalse(SubmissionValidator.hasErrors(SubmissionValidator.validate(draft, facts: facts)))
         XCTAssertEqual(draft.reviewNotes.count, 2)
         XCTAssertTrue(draft.reviewNotes[0].hasPrefix("상태 확인: 시작 안 누른 업무"))
         XCTAssertTrue(draft.reviewNotes[1].hasPrefix("상태 확인: 이전에 끝낸 업무"))

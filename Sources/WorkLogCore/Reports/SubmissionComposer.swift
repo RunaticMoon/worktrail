@@ -43,6 +43,9 @@ public enum SubmissionComposer {
             return task.completionDatesInRange.isEmpty ? nil : .completed
         case .inProgress:
             return .inProgress
+        case .planned:
+            // 시작을 누르지 않았어도 지난주 진행 기록이 있으면 진행한 업무다.
+            return task.activitySourceIds.isEmpty ? nil : .inProgress
         default:
             return nil
         }
@@ -93,9 +96,9 @@ public enum SubmissionComposer {
             switch task.statusAtCutoff {
             case .onHold: reviewNotes.append("보류: \(task.title)")
             case .cancelled: reviewNotes.append("취소: \(task.title)")
-            // 상태를 추정해 실적으로 바꾸지 않되, 기록이 있는 업무가 말없이 빠지지 않게 알린다.
+            // 업무 상태와 다른 분류로 넣거나 기록이 있는데 빠지는 업무는 이유를 알린다.
             case .planned where !task.activitySourceIds.isEmpty:
-                reviewNotes.append("상태 확인: \(task.title) — 지난주 진행 기록이 있지만 상태가 예정이라 실적에서 제외했습니다. 진행한 업무라면 시작일을 지난주로 기록하세요.")
+                reviewNotes.append("상태 확인: \(task.title) — 상태는 예정이지만 지난주 진행 기록이 있어 진행에 넣었습니다. 실제로 진행한 업무가 아니면 제외하세요.")
             case .completed where task.completionDatesInRange.isEmpty && !task.activitySourceIds.isEmpty:
                 reviewNotes.append("상태 확인: \(task.title) — 지난주 진행 기록이 있지만 그 전에 완료한 업무라 실적에서 제외했습니다. 다시 진행했다면 재개일을 기록하세요.")
             default: break
