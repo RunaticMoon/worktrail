@@ -16,6 +16,7 @@ import WorkLogCore
     var onOpenCurrent: ((String) -> Void)? = nil
     var meetingRepository: WorkRepository? = nil
     var onOpenMeeting: ((MeetingLocalSearchHit) -> Void)? = nil
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var editingProperties = false
     @State private var editingChecklist: ChecklistItem?
     @State private var correctingEvent: DomainEvent?
@@ -62,7 +63,10 @@ import WorkLogCore
                     }
                 }
                 if let error = model.errorMessage { InlineNotice(message: error) }
-                if let notice = model.noticeMessage { Text(notice).font(.callout).foregroundStyle(.secondary) }
+                if let notice = model.noticeMessage {
+                    Text(notice).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let detail = model.detail {
                     if let meetingRepository, let onOpenMeeting {
                         TaskMeetingEvidenceView(repo: meetingRepository, taskID: detail.task.id, onOpen: onOpenMeeting)
@@ -83,6 +87,8 @@ import WorkLogCore
                         }
                         Text("⌘E 진행 기록 · ⌘L 업무 동작 · ⌘⇧J 체크리스트 · Tab / ⇧Tab 이동")
                             .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("단축키: Command E 진행 기록, Command L 업무 동작, Command Shift J 체크리스트, Tab 또는 Shift Tab 이동")
                     }
                     Divider()
                     ScrollViewReader { proxy in
@@ -192,7 +198,7 @@ import WorkLogCore
     }
 
     @ViewBuilder private func asOfBanner(_ date: WorkDate) -> some View {
-        AsOfDateBadge(dateLabel: date.iso)
+        AsOfDateBadge(dateLabel: KoreanDateLabel.monthDayWeekday(date, calendar: model.workCalendar, includeYear: true))
         Text("읽기 전용입니다. 현재 상태는 업무 화면에서 관리합니다.")
             .font(.callout).foregroundStyle(WorkLogTheme.muted)
         if let onOpenCurrent, let taskId = model.detail?.task.id {
@@ -253,7 +259,7 @@ import WorkLogCore
     private var completionConfirmation: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("남은 범위를 확인하세요").font(.headline)
-            Text("실제 업무일: \(model.workDate.iso)").font(.callout)
+            Text("실제 업무일: \(KoreanDateLabel.monthDayWeekday(model.workDate, calendar: model.workCalendar, includeYear: true))").font(.callout)
             if let error = model.errorMessage { InlineNotice(message: error) }
             Text("체크리스트와 프로젝트별 적용 상태는 그대로 남습니다.")
                 .font(.callout).foregroundStyle(WorkLogTheme.muted)
@@ -314,7 +320,15 @@ import WorkLogCore
             else { Text("상태 없음").font(.callout) }
         }
         if let due = detail.task.dueOn {
-            Label("마감 \(due.iso)", systemImage: "calendar").font(.callout).foregroundStyle(WorkLogTheme.muted)
+            let referenceDate = model.asOf ?? model.today
+            let isOverdue = detail.status != .completed && detail.status != .cancelled && due < referenceDate
+            let dueLabel = KoreanDateLabel.monthDayWeekday(due, calendar: model.workCalendar, includeYear: true)
+            Label(isOverdue ? "마감 지남 · \(dueLabel)" : "마감 \(dueLabel)",
+                  systemImage: isOverdue ? "exclamationmark.triangle" : "calendar")
+                .font(.callout)
+                .foregroundStyle(isOverdue ? (contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color) : WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(isOverdue ? "마감이 지난 업무 · \(dueLabel)" : "마감일 · \(dueLabel)")
         }
         if model.isInThisWeekPlan {
             Label("이번 주 계획 포함", systemImage: "calendar.badge.clock")
