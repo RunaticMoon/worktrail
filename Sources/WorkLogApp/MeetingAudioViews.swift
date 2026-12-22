@@ -16,24 +16,37 @@ struct MeetingAudioControlsView: View {
                     HStack(spacing: 8) { primaryControls }
                     VStack(alignment: .leading, spacing: 8) { primaryControls }
                 }
+                if model.isImporting {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).accessibilityLabel("음성 파일 가져오는 중")
+                        Text("음성 파일 처리 중…").font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Button("가져오기 취소") { model.cancelTranscription() }
+                            .worklogHelp("진행 중인 음성 파일 가져오기 취소")
+                    }
+                }
                 if model.audio.isCapturing {
                     HStack(spacing: 16) {
                         level("마이크/현장", value: model.audio.levels["microphone"] ?? 0)
                         if model.audio.online { level("회의 앱", value: model.audio.levels["system"] ?? 0) }
                     }
                 }
-                if let value = model.audio.captureMessage { Text(value).font(.caption).foregroundStyle(.secondary) }
+                if let value = model.audio.captureMessage { Text(value).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if model.audio.isSavePending {
                     Button("저장 재시도") { _ = model.audio.retrySaving(); model.refreshAudio() }
                         .disabled(model.audio.isCapturing)
                 }
                 if model.audio.isFinalizing {
-                    HStack { ProgressView().controlSize(.small); Text("원본으로 정밀 처리 중…"); Button("정밀 처리 중지") { model.audio.cancelFinalization() } }
+                    HStack {
+                        ProgressView().controlSize(.small).accessibilityLabel("정밀 처리 진행 중")
+                        Text("원본으로 정밀 처리 중…").fixedSize(horizontal: false, vertical: true)
+                        Button("정밀 처리 중지") { model.audio.cancelFinalization() }
+                            .worklogHelp("진행 중인 정밀 전사·화자 구분 중지")
+                    }
                 }
-                if let value = model.audio.finalMessage { Text(value).font(.caption).foregroundStyle(.secondary) }
+                if let value = model.audio.finalMessage { Text(value).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if !missingModels.isEmpty {
                     Label("준비되지 않은 모델: \(missingModels.map(\.modelName).joined(separator: ", ")) · 녹음은 할 수 있고, 전사는 아래 ‘로컬 모델 준비’에서 모델을 받은 뒤 실행됩니다.", systemImage: "arrow.down.circle")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 DisclosureGroup(isExpanded: $showingSettings) {
                     MeetingCaptureSettingsView(audio: model.audio).padding(.top, 6)
@@ -52,7 +65,7 @@ struct MeetingAudioControlsView: View {
                     }
                 }
                 Text("화면을 이동해도 녹음은 시작한 회의에 계속 저장됩니다. 녹음 원본은 명시적으로 삭제할 때까지 보관하며 일반 백업에는 포함되지 않습니다.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear {
@@ -79,8 +92,8 @@ struct MeetingAudioControlsView: View {
                 .help("실시간 미리보기 없이 원본만 녹음합니다. 종료 후 정밀 전사를 실행할 수 있습니다.")
             Button("음성 파일 가져오기…", systemImage: "square.and.arrow.down") { importAudio() }
                 .disabled(model.audio.isRecovering || model.audio.isFinalizing || model.isImporting || model.selected == nil)
+                .worklogHelp("기존 음성 파일을 가져와 로컬에서 전사")
         }
-        if model.isImporting { ProgressView().controlSize(.small); Button("가져오기 취소") { model.cancelTranscription() } }
     }
     private var missingModels: [MeetingModelRole] {
         guard !model.audio.isRecovering, !model.audio.models.isPreparing else { return [] }
@@ -106,29 +119,21 @@ private struct MeetingCaptureSettingsView: View {
     @Bindable var audio: MeetingRecordingSession
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Picker("회의 방식", selection: $audio.online) { Text("대면 · 마이크/현장").tag(false); Text("온라인 · 앱 + 마이크").tag(true) }
-                    .frame(maxWidth: 300)
-                Picker("마이크/현장", selection: $audio.microphoneID) {
-                    Text("장치 선택").tag("")
-                    ForEach(audio.microphones) { Text($0.name + ($0.isBuiltIn ? " · Mac 내장" : "")).tag($0.id) }
-                }.frame(maxWidth: 320)
-                Button("장치 새로고침") { audio.refreshMicrophones() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { captureDeviceControls }
+                VStack(alignment: .leading, spacing: 8) { captureDeviceControls }
             }.disabled(audio.isCapturing)
             if audio.online {
-                HStack {
-                    Picker("녹음할 회의 앱", selection: $audio.applicationPID) {
-                        Text("앱 선택").tag(Int32(0))
-                        ForEach(audio.applications) { Text($0.name).tag($0.id) }
-                    }.frame(maxWidth: 380)
-                    Button("앱 목록 열기…") { Task { await audio.refreshApplications() } }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { onlineAppControls }
+                    VStack(alignment: .leading, spacing: 8) { onlineAppControls }
                 }.disabled(audio.isCapturing)
                 Text("선택한 앱의 소리와 마이크를 별도 트랙으로 보관합니다. 앱 목록을 열 때 시스템 권한을 요청할 수 있습니다.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Toggle("실시간 전사 미리보기", isOn: $audio.preferences.liveEnabled)
                 .disabled(audio.isCapturing && !audio.preferences.liveEnabled)
-            if audio.isCapturing { Text("녹음 중 미리보기를 끌 수 있습니다. 다시 켜기는 다음 녹음부터 적용합니다.").font(.caption).foregroundStyle(.secondary) }
+            if audio.isCapturing { Text("녹음 중 미리보기를 끌 수 있습니다. 다시 켜기는 다음 녹음부터 적용합니다.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             DisclosureGroup("전사 설정") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("녹음 종료 후 정밀 전사와 화자 구분", isOn: $audio.preferences.automaticFinalization)
@@ -139,19 +144,37 @@ private struct MeetingCaptureSettingsView: View {
                         Text("90일").tag(90)
                         Text("365일").tag(365)
                     }
-                    Text("자동 삭제 없음 · 기간이 지난 원본도 직접 삭제합니다.").font(.caption).foregroundStyle(.secondary)
+                    Text("자동 삭제 없음 · 기간이 지난 원본도 직접 삭제합니다.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Stepper("미리보기 갱신 \(Int(audio.preferences.updateInterval))초", value: $audio.preferences.updateInterval, in: 2...10, step: 1)
                     Stepper("미리보기 문맥 \(Int(audio.preferences.rollingContext))초", value: $audio.preferences.rollingContext, in: 8...12, step: 1)
                     Text("처리 지연이 쌓이면 미리보기를 건너뛰고 종료 후 원본에서 복원합니다. 안정 미리보기도 최종 전사와 다를 수 있습니다.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(.top, 6).disabled(audio.isCapturing)
             }
         }.onChange(of: audio.preferences) { _, _ in audio.savePreferences() }
+    }
+    @ViewBuilder private var captureDeviceControls: some View {
+        Picker("회의 방식", selection: $audio.online) { Text("대면 · 마이크/현장").tag(false); Text("온라인 · 앱 + 마이크").tag(true) }
+            .frame(maxWidth: 300)
+        Picker("마이크/현장", selection: $audio.microphoneID) {
+            Text("장치 선택").tag("")
+            ForEach(audio.microphones) { Text($0.name + ($0.isBuiltIn ? " · Mac 내장" : "")).tag($0.id) }
+        }.frame(maxWidth: 320)
+        Button("장치 새로고침") { audio.refreshMicrophones() }
+            .worklogHelp("연결된 마이크 목록 새로고침")
+    }
+    @ViewBuilder private var onlineAppControls: some View {
+        Picker("녹음할 회의 앱", selection: $audio.applicationPID) {
+            Text("앱 선택").tag(Int32(0))
+            ForEach(audio.applications) { Text($0.name).tag($0.id) }
+        }.frame(maxWidth: 380)
+        Button("앱 목록 열기…") { Task { await audio.refreshApplications() } }
     }
 }
 
 private struct MeetingModelPreparationView: View {
     @Bindable var model: MeetingsModel
+    @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("정밀 전사 모델", selection: Binding(get: { model.audio.finalModelRole }, set: { model.audio.finalModelRole = $0 })) {
@@ -162,11 +185,11 @@ private struct MeetingModelPreparationView: View {
             .frame(maxWidth: 420)
             .disabled(model.audio.isFinalizing)
             Text("녹음 종료 후 원본 전체를 다시 전사하는 모델입니다. Cohere Transcribe 2.0 Nano는 공개 한국어 평가에서 오류율이 더 낮고 빠르지만, 실제 회의 음성에서는 두 모델 결과를 버전으로 비교해 보세요. 실시간 미리보기는 Whisper turbo를 사용합니다.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(MeetingModelRegistry.models, id: \.role) { item in
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: model.audio.models.readyRoles.contains(item.role) ? "checkmark.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(model.audio.models.readyRoles.contains(item.role) ? Color.green : Color.secondary)
+                        .foregroundStyle(model.audio.models.readyRoles.contains(item.role) ? (contrast == .increased ? WorkLogTheme.text : StatusTone.success.color) : Color.secondary)
                         .accessibilityLabel(model.audio.models.readyRoles.contains(item.role) ? "준비됨" : "준비 필요")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.role.label)
