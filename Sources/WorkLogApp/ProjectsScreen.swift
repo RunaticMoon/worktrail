@@ -37,6 +37,7 @@ import WorkLogCore
             if let projectID = model.selectedProjectId, let onOpenMeetings {
                 let count = relatedMeetings.filter { $0.deletedAt == nil && ($0.metadata?.projectIDs.contains(projectID) ?? false) }.count
                 Button("연결된 회의 \(count)개", systemImage: "waveform") { onOpenMeetings(projectID) }
+                    .worklogHelp("선택한 프로젝트에 연결된 회의록 보기")
             }
             if let error = model.errorMessage {
                 RecoveryNotice(failed: error, preserved: "저장된 프로젝트와 업무는 그대로입니다.", retry: { model.load() })
@@ -88,6 +89,8 @@ import WorkLogCore
                 }
                 Text(tasksFocused ? "↑↓ 업무 선택 · Return 상세 열기 · ← 프로젝트" : "↑↓ 프로젝트 선택 · → 또는 Return 업무 목록")
                     .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(tasksFocused ? "단축키: 위아래 화살표 업무 선택, Return 상세 열기, 왼쪽 화살표 프로젝트 목록" : "단축키: 위아래 화살표 프로젝트 선택, 오른쪽 화살표 또는 Return 업무 목록")
             }
             Spacer(minLength: 0)
         }
@@ -258,6 +261,7 @@ import WorkLogCore
         if let project = model.projects.first(where: { $0.id == model.selectedProjectId }) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(project.name).font(.headline).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
                 if model.tasks.isEmpty {
                     StateView(kind: .empty, title: "연결된 업무가 없습니다", detail: "빠른 입력에서 이 프로젝트를 업무에 연결하세요.",
                         actionTitle: "업무 기록 추가", action: onCapture)
@@ -447,6 +451,7 @@ import WorkLogCore
         } ?? "마감 없음")
             .font(.callout)
             .foregroundStyle(overdue ? (contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color) : WorkLogTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
             .help(overdue ? "마감이 지난 업무" : "마감일")
     }
 
@@ -459,7 +464,7 @@ import WorkLogCore
     }
 
     private func taskRowLabel(_ row: ProjectTaskRow) -> String {
-        "\(row.title), 전체 상태 \(row.overallStatus?.koreanLabel ?? "상태 없음"), 이 프로젝트 기준 \(row.tracksProjectStatus ? (row.projectStatus?.koreanLabel ?? "상태 없음") : "전체 상태 따름"), \(isOverdue(row) ? "마감 지남" : "마감") \(row.dueOn?.iso ?? "없음")"
+        "\(row.title), 전체 상태 \(row.overallStatus?.koreanLabel ?? "상태 없음"), 이 프로젝트 기준 \(row.tracksProjectStatus ? (row.projectStatus?.koreanLabel ?? "상태 없음") : "전체 상태 따름"), \(isOverdue(row) ? "마감 지남" : "마감") \(row.dueOn.map { KoreanDateLabel.monthDayWeekday($0, calendar: calendar) } ?? "없음")"
     }
 }
 #endif
