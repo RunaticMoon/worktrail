@@ -43,6 +43,11 @@ struct DiagnosticSettingsSection: View {
                 HStack(spacing: 8) { actionControls }
                 VStack(alignment: .leading, spacing: 8) { actionControls }
             }
+            if busy {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("진단 로그 처리 중")
+            }
             if let message {
                 Text(message)
                     .font(.callout)
@@ -81,11 +86,6 @@ struct DiagnosticSettingsSection: View {
             .disabled(busy)
             .accessibilityIdentifier("diagnostics.delete")
             .worklogHelp("저장된 진단 로그 전체 삭제")
-        if busy {
-            ProgressView()
-                .controlSize(.small)
-                .accessibilityLabel("진단 로그 처리 중")
-        }
     }
 
     private func exportReport() {
