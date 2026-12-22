@@ -84,6 +84,8 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
     public private(set) var usedFallback = false
     public private(set) var aiJobStatus: AIJobStatus?
     public private(set) var isStale = false
+    /// 원본은 같지만 앱의 작성 기준이 바뀌어, 같은 기록으로 지금 만들면 본문이 달라지는지.
+    private var usesOlderDraftRules = false
     public private(set) var isGenerating = false
     public private(set) var errorMessage: String?
     /// 제출용 주간보고의 제출 전 점검 요약. 제출용이 아니거나 초안·사실이 없으면 nil.
@@ -325,19 +327,21 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
         // mode .automatic: 같은 원본이면 새 버전을 만들지 않아 화면을 다시 열어도 초안이 중복되지 않는다.
         await runGeneration(useAI: false, mode: .automatic)
     }
-    /// 기록·확정 계획이 바뀌었으면 손대지 않은 기록 기반 초안을 AI 없이 새 버전으로 갱신한다.
+    /// 기록·확정 계획이나 앱의 작성 기준이 바뀌었으면 손대지 않은 기록 기반 초안을 AI 없이 새 버전으로 갱신한다.
     /// 수정본·확정본·AI 초안·이전 버전과 저장 전 편집·포함 선택은 바꾸지 않고 변경 여부만 다시 검사한다.
     public func refreshUntouchedDraft() async {
         guard version != nil else { return }
         guard !isGenerating else { needsStaleRecheck = true; return }
         checkStale()
-        guard isStale, errorMessage == nil, family == .submission, !hasChanges, pendingRegeneration == nil,
+        guard isStale || usesOlderDraftRules, errorMessage == nil, family == .submission, !hasChanges, pendingRegeneration == nil,
               report?.periodKey == reportDate.iso, let version, version.id == versions.last?.id,
               version.state == .draft, version.generator == "deterministic",
               includedSubmissionIds == Set(submissionDraft?.groups.flatMap(\.items).map(\.itemId) ?? []) else { return }
-        await runGeneration(useAI: false, mode: .automatic)
+        let reason = isStale ? "바뀐 기록·계획을" : "바뀐 작성 기준을"
+        // 자동 모드는 원본이 같으면 새 버전을 만들지 않는다.
+        await runGeneration(useAI: false, mode: isStale ? .automatic : .userRequested)
         if errorMessage == nil, let refreshed = self.version, refreshed.id != version.id {
-            statusMessage = "바뀐 기록·계획을 반영해 초안 v\(refreshed.version)로 갱신했습니다"
+            statusMessage = "\(reason) 반영해 초안 v\(refreshed.version)로 갱신했습니다"
         }
     }
     /// 대기 중인 새 초안을 화면에 적용한다. 새 버전은 이력에 이미 저장되어 있다.
@@ -479,6 +483,9 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
         let stale = try environment.reports.isStale(versionId: selected.id)
         proposal = nil
         version = selected; content = selected.content; evidence = rows; sources = facts?.sources ?? []; isStale = stale
+        usesOlderDraftRules = selected.generator == "deterministic" && facts.map {
+            $0.family == .submission && SubmissionComposer.render(SubmissionComposer.compose($0)) != selected.content
+        } ?? false
         submissionDraft = report?.family == .submission ? selected.structuredJSON.flatMap { try? StableJSON.decode(SubmissionDraft.self, from: $0) } : nil
         includedSubmissionIds = Set(submissionDraft?.groups.flatMap(\.items).map(\.itemId) ?? [])
         findings = results[selected.id]?.findings ?? []
@@ -531,7 +538,7 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
         proposal = nil
         report = nil; versions = []; version = nil; content = ""; evidence = []; sources = []
         submissionDraft = nil; includedSubmissionIds = []; submissionReview = nil
-        findings = []; usedFallback = false; aiJobStatus = nil; isStale = false
+        findings = []; usedFallback = false; aiJobStatus = nil; isStale = false; usesOlderDraftRules = false
         pendingRegeneration = nil; statusMessage = nil
     }
 }
