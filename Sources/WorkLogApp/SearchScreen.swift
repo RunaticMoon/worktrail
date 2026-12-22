@@ -900,7 +900,8 @@ import WorkLogCore
         .focused($focusedResult, equals: SearchResultSelection.record(hit.key))
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(Text(([sourceLabel(hit.sourceType)] + [hit.workDate?.iso].compactMap { $0 }
+        .accessibilityLabel(Text(([sourceLabel(hit.sourceType)]
+            + [hit.workDate.map { KoreanDateLabel.monthDayWeekday($0, calendar: environment.calendar, includeYear: true) }].compactMap { $0 }
             + hit.projectNames + [hit.snippet]).joined(separator: ", ")))
         .accessibilityValue(selected ? "선택됨" : "")
         .accessibilityHint("Return 원문 열기, Space 미리보기")
@@ -911,7 +912,10 @@ import WorkLogCore
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(sourceLabel(hit.sourceType)).fontWeight(.semibold)
-                if let date = hit.workDate { Text(date.iso).monospacedDigit() }
+                if let date = hit.workDate {
+                    Text(KoreanDateLabel.monthDayWeekday(date, calendar: environment.calendar, includeYear: true))
+                        .monospacedDigit()
+                }
             }
             if !hit.projectNames.isEmpty {
                 Text(hit.projectNames.prefix(2).joined(separator: ", ")
@@ -1034,7 +1038,8 @@ import WorkLogCore
         let title: String = source.map { sourceLabel($0.sourceType) } ?? "기록"
         return SourceRecordSheet(bodyText: sourceBody, error: sourceError,
             snippet: source?.snippet ?? "", sourceTitle: title,
-            workDate: source?.workDate, onClose: closeSource, onEdit: editAction)
+            workDate: source?.workDate, calendar: environment.calendar,
+            onClose: closeSource, onEdit: editAction)
     }
 
     private func closeSource() { source = nil }
@@ -1228,32 +1233,26 @@ import WorkLogCore
     let snippet: String
     let sourceTitle: String
     let workDate: WorkDate?
+    let calendar: WorkCalendar
     let onClose: () -> Void
     var onEdit: (() -> Void)? = nil
 
+    private var dateLabel: String {
+        workDate.map { KoreanDateLabel.monthDayWeekday($0, calendar: calendar, includeYear: true) } ?? "날짜 없음"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text")
-                    .font(.title3)
-                    .foregroundStyle(WorkLogTheme.accent)
-                    .frame(width: 44, height: 44)
-                    .background(WorkLogTheme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("저장된 원문").font(.title3).fontWeight(.semibold)
-                    Text("\(sourceTitle) · \(workDate?.iso ?? "날짜 없음")")
-                        .font(.caption).foregroundStyle(WorkLogTheme.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    headerTitle
+                    Spacer(minLength: 8)
+                    headerButtons.fixedSize()
                 }
-                Spacer()
-                if let onEdit {
-                    Button(sourceTitle == "메모" ? "본문 편집" : "업무 관리", action: onEdit)
-                        .buttonStyle(.bordered)
-                        .keyboardShortcut("e", modifiers: .command)
-                        .worklogHelp(sourceTitle == "메모" ? "저장된 메모 편집" : "업무 상태·진행 기록 관리", keys: "⌘E")
+                VStack(alignment: .leading, spacing: 10) {
+                    headerTitle
+                    HStack(spacing: 8) { headerButtons }
                 }
-                Button("닫기", action: onClose)
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.cancelAction)
             }
             if let error { InlineNotice(message: error) }
             if let bodyText {
@@ -1285,6 +1284,36 @@ import WorkLogCore
         .padding(WorkLogTheme.contentInset)
         .frame(minWidth: 540, minHeight: 400)
         .background(WorkLogTheme.canvas)
+    }
+
+    private var headerTitle: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.text")
+                .font(.title3)
+                .foregroundStyle(WorkLogTheme.accent)
+                .frame(width: 44, height: 44)
+                .background(WorkLogTheme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("저장된 원문").font(.title3).fontWeight(.semibold)
+                Text("\(sourceTitle) · \(dateLabel)")
+                    .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var headerButtons: some View {
+        if let onEdit {
+            Button(sourceTitle == "메모" ? "본문 편집" : "업무 관리", action: onEdit)
+                .buttonStyle(.bordered)
+                .keyboardShortcut("e", modifiers: .command)
+                .worklogHelp(sourceTitle == "메모" ? "저장된 메모 편집" : "업무 상태·진행 기록 관리", keys: "⌘E")
+        }
+        Button("닫기", action: onClose)
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
+            .worklogHelp("창 닫기", keys: "Esc")
     }
 }
 #endif
