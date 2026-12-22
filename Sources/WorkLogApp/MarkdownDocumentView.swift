@@ -88,6 +88,8 @@ private struct MarkdownBlockView: View {
             Text(inline(text))
                 .font(headingFont(level))
                 .padding(.top, level == 1 ? 8 : 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
             Text(inline(text)).lineSpacing(4)
@@ -109,7 +111,7 @@ private struct MarkdownBlockView: View {
                         .fixedSize(horizontal: true, vertical: true)
                         .padding(.bottom, 4)
                 }
-                .accessibilityLabel("코드 블록")
+                .accessibilityLabel(language.isEmpty ? "코드 블록" : "\(language) 코드 블록")
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,6 +121,7 @@ private struct MarkdownBlockView: View {
                 Image(systemName: "text.quote").foregroundStyle(WorkLogTheme.muted).accessibilityHidden(true)
                 Text(inline(text)).lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))

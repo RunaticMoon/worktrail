@@ -7,6 +7,7 @@ import WorkLogCore
     let onClose: () -> Void
     var onSaved: (() -> Void)? = nil
     var initiallyEditing = false
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var isEditing = false
     @State private var draft = ""
     @State private var originalBody = ""
@@ -35,12 +36,16 @@ import WorkLogCore
                         Button("저장 ⌘S") { save() }
                             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !hasChanges)
                             .focusable()
+                            .worklogHelp("수정한 내용 저장", keys: "⌘S")
                     } else {
                         Button("편집 ⌘E") { beginEditing() }
                             .focusable().focused($editButtonFocused)
+                            .worklogHelp("기록 편집 시작", keys: "⌘E")
                     }
                 }
-                Button("닫기") { requestClose() }.keyboardShortcut(.cancelAction).focusable()
+                Button("닫기") { requestClose() }
+                    .keyboardShortcut(.cancelAction).focusable()
+                    .worklogHelp("창 닫기", keys: "Esc")
             }
             if let saveError { InlineNotice(message: saveError) }
             if isEditing {
@@ -66,30 +71,42 @@ import WorkLogCore
                     .worklogCard(padding: 0)
                 Text("Return 줄바꿈 · ⌘S 또는 ⌘Return 저장 · Esc 닫기")
                     .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("단축키 안내: Return 줄바꿈, Command+S 또는 Command+Return 저장, Esc 닫기")
             } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let memo = model.memo {
-                        Text(memo.workDate.iso).font(.caption).foregroundStyle(.secondary)
-                        Text(memo.body).textSelection(.enabled)
-                        Text("원래 기록: \(timestamp(memo.recordedAt)) · revision \(memo.revision)")
+                        let projectNames = model.projects.filter { memo.projectIds.contains($0.id) }.map(\.name)
+                        let tagNames = model.tags.filter { memo.tagIds.contains($0.id) }.map(\.name)
+                        Text(KoreanDateLabel.monthDayWeekday(memo.workDate, calendar: model.workCalendar, includeYear: true))
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(memo.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Text("원래 기록: \(timestamp(memo.recordedAt)) · 개정 \(memo.revision)")
                             .font(.caption).foregroundStyle(.secondary)
                         if let updatedAt = model.updatedAt {
                             Text("마지막 수정: \(timestamp(updatedAt))").font(.caption)
                         }
-                        Text("프로젝트: " + model.projects.filter { memo.projectIds.contains($0.id) }.map(\.name).joined(separator: ", "))
-                        Text("태그: " + model.tags.filter { memo.tagIds.contains($0.id) }.map(\.name).joined(separator: ", "))
+                        Text("프로젝트: \(projectNames.isEmpty ? "없음" : projectNames.joined(separator: ", "))")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("태그: \(tagNames.isEmpty ? "없음" : tagNames.joined(separator: ", "))")
+                            .fixedSize(horizontal: false, vertical: true)
                         DisclosureGroup("변경 이력 · \(model.history.count)개") {
                             ForEach(model.history) { entry in
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("revision \(entry.memo.revision) · 업무일 \(entry.memo.workDate.iso)").font(.headline)
-                                    Text(entry.memo.body).textSelection(.enabled)
+                                    Text("개정 \(entry.memo.revision) · 업무일 \(KoreanDateLabel.monthDayWeekday(entry.memo.workDate, calendar: model.workCalendar, includeYear: true))")
+                                        .font(.headline).fixedSize(horizontal: false, vertical: true)
+                                    Text(entry.memo.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                     if let supersededAt = entry.supersededAt {
                                         Text("수정 시각: \(timestamp(supersededAt))").font(.caption)
                                     }
                                     if entry.classificationRecorded {
-                                        Text("프로젝트: " + entry.memo.projectIds.map { id in model.projects.first { $0.id == id }?.name ?? "삭제된 프로젝트" }.joined(separator: ", "))
-                                        Text("태그: " + entry.memo.tagIds.map { id in model.tags.first { $0.id == id }?.name ?? "삭제된 태그" }.joined(separator: ", "))
+                                        let historyProjects = entry.memo.projectIds.map { id in model.projects.first { $0.id == id }?.name ?? "삭제된 프로젝트" }
+                                        let historyTags = entry.memo.tagIds.map { id in model.tags.first { $0.id == id }?.name ?? "삭제된 태그" }
+                                        Text("프로젝트: \(historyProjects.isEmpty ? "없음" : historyProjects.joined(separator: ", "))")
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Text("태그: \(historyTags.isEmpty ? "없음" : historyTags.joined(separator: ", "))")
+                                            .fixedSize(horizontal: false, vertical: true)
                                     } else { Text("이전 버전에서 분류 이력을 기록하지 않았습니다.").foregroundStyle(.secondary) }
                                 }
                                 Divider()
@@ -122,18 +139,21 @@ import WorkLogCore
                     }
                     ForEach(model.links) { link in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(model.tasks.first { $0.id == link.taskId }?.title ?? "찾을 수 없는 업무").font(.headline)
-                            Text(link.reason)
+                            Text(model.tasks.first { $0.id == link.taskId }?.title ?? "찾을 수 없는 업무")
+                                .font(.headline).fixedSize(horizontal: false, vertical: true)
+                            Text(link.reason).fixedSize(horizontal: false, vertical: true)
                             Text(label(link.status)).font(.callout)
                             if link.sourceRevision != model.memo?.revision {
-                                Text("연결 당시 revision \(link.sourceRevision) · 현재 revision \(model.memo?.revision ?? 0). 최신 원문을 확인하고 다시 승인하세요.")
-                                    .foregroundStyle(.orange)
+                                Label("연결 당시 개정 \(link.sourceRevision) · 현재 개정 \(model.memo?.revision ?? 0). 최신 원문을 확인하고 다시 승인하세요.",
+                                      systemImage: "exclamationmark.triangle.fill")
+                                    .font(.callout)
+                                    .foregroundStyle(contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             DisclosureGroup(link.status == .accepted || link.status == .rejected ? "근거 연결 다시 검토 / 해제" : "연결 결정") {
-                                HStack {
-                                    Button("현재 원문 승인") { model.decide(linkId: link.id, status: .accepted) }
-                                    Button(link.status == .accepted ? "근거 연결 해제" : "거절") { model.decide(linkId: link.id, status: .rejected) }
-                                    Button("나중에") { model.decide(linkId: link.id, status: .deferred) }
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 8) { decisionButtons(for: link) }
+                                    VStack(alignment: .leading, spacing: 8) { decisionButtons(for: link) }
                                 }
                             }
                         }
@@ -222,12 +242,26 @@ import WorkLogCore
         else { onClose() }
     }
     private func timestamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ko_KR")
-        formatter.calendar = model.workCalendar.calendar
-        formatter.timeZone = model.workCalendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd HH:mm z"
+        let key = "\(model.workCalendar.calendar.identifier)|\(model.workCalendar.timeZone.identifier)"
+        let formatter: DateFormatter
+        if let cached = Self.timestampFormatters[key] {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = Locale(identifier: "ko_KR")
+            created.calendar = model.workCalendar.calendar
+            created.timeZone = model.workCalendar.timeZone
+            created.dateFormat = "yyyy-MM-dd HH:mm z"
+            Self.timestampFormatters[key] = created
+            formatter = created
+        }
         return formatter.string(from: date)
+    }
+    @MainActor private static var timestampFormatters: [String: DateFormatter] = [:]
+    @ViewBuilder private func decisionButtons(for link: MemoTaskLink) -> some View {
+        Button("현재 원문 승인") { model.decide(linkId: link.id, status: .accepted) }
+        Button(link.status == .accepted ? "근거 연결 해제" : "거절") { model.decide(linkId: link.id, status: .rejected) }
+        Button("나중에") { model.decide(linkId: link.id, status: .deferred) }
     }
     private func label(_ status: MemoTaskLinkStatus) -> String {
         switch status { case .proposed: return "검토 대기"; case .accepted: return "연결 승인"; case .rejected: return "연결 거절"; case .deferred: return "나중에 검토" }

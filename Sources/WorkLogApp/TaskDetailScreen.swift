@@ -504,16 +504,28 @@ import WorkLogCore
     private var activityComposer: some View {
         VStack(alignment: .leading, spacing: 12) {
             if model.asOf == nil {
-                HStack(spacing: 12) {
-                    Button("진행 기록 추가 ⌘E") { activityFocused = true }
-                        .buttonStyle(.plain).font(.headline).focusable()
-                        .worklogKeyboardActivation { activityFocused = true }
-                    Spacer(minLength: 8)
-                    Picker("범위", selection: $model.activityProjectId) {
-                        ForEach(model.activityScopeOptions, id: \.id) { option in
-                            Text(option.label).tag(option.id)
-                        }
-                    }.frame(maxWidth: 260).lineLimit(1).accessibilityLabel("진행 기록 범위")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Button("진행 기록 추가 ⌘E") { activityFocused = true }
+                            .buttonStyle(.plain).font(.headline).focusable()
+                            .worklogKeyboardActivation { activityFocused = true }
+                        Spacer(minLength: 8)
+                        Picker("범위", selection: $model.activityProjectId) {
+                            ForEach(model.activityScopeOptions, id: \.id) { option in
+                                Text(option.label).tag(option.id)
+                            }
+                        }.frame(maxWidth: 260).lineLimit(1).accessibilityLabel("진행 기록 범위")
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button("진행 기록 추가 ⌘E") { activityFocused = true }
+                            .buttonStyle(.plain).font(.headline).focusable()
+                            .worklogKeyboardActivation { activityFocused = true }
+                        Picker("범위", selection: $model.activityProjectId) {
+                            ForEach(model.activityScopeOptions, id: \.id) { option in
+                                Text(option.label).tag(option.id)
+                            }
+                        }.frame(maxWidth: 260).lineLimit(1).accessibilityLabel("진행 기록 범위")
+                    }
                 }
                 TextEditor(text: $model.activityText)
                     .font(.body)
@@ -522,16 +534,28 @@ import WorkLogCore
                     .background(WorkLogTheme.surface)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(WorkLogTheme.muted.opacity(0.35)))
                     .focused($activityFocused).accessibilityLabel("진행 기록 내용")
-                HStack(spacing: 12) {
-                    Text("\(model.workDate.iso) 업무일로 저장").font(.callout).foregroundStyle(WorkLogTheme.muted)
-                    Spacer(minLength: 8)
-                    Button("진행 기록 저장") {
-                        guard !hasMarkedText else { return }
-                        model.addActivity()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Text("\(model.workDate.iso) 업무일로 저장").font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        Spacer(minLength: 8)
+                        Button("진행 기록 저장") {
+                            guard !hasMarkedText else { return }
+                            model.addActivity()
+                        }
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(model.activityText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .worklogHelp("진행 기록 저장", keys: "⌘Return")
                     }
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(model.activityText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .worklogHelp("진행 기록 저장", keys: "⌘Return")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("\(model.workDate.iso) 업무일로 저장").font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        Button("진행 기록 저장") {
+                            guard !hasMarkedText else { return }
+                            model.addActivity()
+                        }
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(model.activityText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .worklogHelp("진행 기록 저장", keys: "⌘Return")
+                    }
                 }
             }
         }
@@ -545,8 +569,9 @@ import WorkLogCore
             ForEach(detail.activities) { activity in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        Text(activity.workDate.iso)
+                        Text(KoreanDateLabel.monthDayWeekday(activity.workDate, calendar: model.workCalendar, includeYear: true))
                         Text(model.activityScopeLabel(activity))
+                            .fixedSize(horizontal: false, vertical: true)
                     }.font(.callout).foregroundStyle(WorkLogTheme.muted)
                     Text(activity.body).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -582,17 +607,23 @@ import WorkLogCore
 
     private func evidence(_ detail: TaskDetail) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("시작일: \(detail.firstStartedOn?.iso ?? "기록 없음")")
+            Text("시작일: \(detail.firstStartedOn.map { KoreanDateLabel.monthDayWeekday($0, calendar: model.workCalendar, includeYear: true) } ?? "기록 없음")")
+                .fixedSize(horizontal: false, vertical: true)
             if detail.completionDates.isEmpty { Text("완료 이력 없음").foregroundStyle(WorkLogTheme.muted) }
-            ForEach(Array(detail.completionDates.enumerated()), id: \.offset) { _, date in Text("완료 이력: \(date.iso)") }
+            ForEach(Array(detail.completionDates.enumerated()), id: \.offset) { _, date in
+                Text("완료 이력: \(KoreanDateLabel.monthDayWeekday(date, calendar: model.workCalendar, includeYear: true))")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(model.statusEvents) { event in
+                let eventDate = KoreanDateLabel.monthDayWeekday(event.effectiveDate, calendar: model.workCalendar, includeYear: true)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("\(event.effectiveDate.iso) · \(model.eventScopeLabel(event)) · \(event.kind.editingLabel)")
+                        Text("\(eventDate) · \(model.eventScopeLabel(event)) · \(event.kind.editingLabel)")
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         if model.asOf == nil, event.kind.isStatusEvent, !model.isSuperseded(event) {
                             Button("정정") { correctingEvent = event }
-                                .accessibilityLabel("\(event.effectiveDate.iso) \(event.kind.editingLabel) 이력 정정")
+                                .accessibilityLabel("\(eventDate) \(event.kind.editingLabel) 이력 정정")
                                 .accessibilityIdentifier("status-correct-\(event.id)")
                         }
                     }
@@ -600,7 +631,7 @@ import WorkLogCore
                     if event.supersedesEventId != nil { Text(event.kind == .voided ? "원래 사건을 무효화한 정정 이력" : "정정된 대체 사건").font(.caption).foregroundStyle(.secondary) }
                     Text("기록 시각: " + recordedTimeLabel(event.recordedAt))
                         .font(.caption).foregroundStyle(.secondary)
-                    if let note = event.note, !note.isEmpty { Text(note).font(.callout) }
+                    if let note = event.note, !note.isEmpty { Text(note).font(.callout).fixedSize(horizontal: false, vertical: true) }
                 }
             }
             ForEach(detail.relations) { relation in
