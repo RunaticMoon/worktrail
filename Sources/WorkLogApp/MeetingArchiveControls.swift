@@ -9,6 +9,7 @@ struct MeetingArchiveControls: View {
     var body: some View {
         Button("회의 아카이브…", systemImage: "archivebox") { presented = true }
             .disabled(model.isBusy)
+            .worklogHelp("회의록과 전사·녹음을 아카이브 폴더로 내보내거나 가져오기")
             .sheet(isPresented: $presented) { MeetingArchiveSheet(model: model) }
     }
 }
@@ -36,12 +37,13 @@ private struct MeetingArchiveSheet: View {
             GroupBox("내보내기") {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(model.selected?.title ?? "회의를 먼저 선택하세요")
+                        .fixedSize(horizontal: false, vertical: true)
                     Toggle("원본 음성 포함", isOn: $includeAudio)
                         .onChange(of: includeAudio) { _, _ in exportPreview = nil }
                     if let preview = exportPreview { previewLabel(preview) }
-                    HStack {
-                        Button("파일 수·용량 확인") { prepareExport() }.disabled(model.selected == nil)
-                        Button("아카이브 저장…") { exportArchive() }.disabled(exportPreview == nil)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { exportButtons }
+                        VStack(alignment: .leading, spacing: 8) { exportButtons }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
             }
@@ -51,29 +53,52 @@ private struct MeetingArchiveSheet: View {
                     Button("아카이브 폴더 선택…") { chooseImport() }
                     if let preview = importPreview {
                         Text(preview.title).font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
                         previewLabel(preview)
                         Toggle("새 복사본으로 가져오기", isOn: $newCopy)
                         Text("끄면 같은 식별자의 기존 회의가 있을 때 중단합니다. 켜면 모든 내부 식별자를 새로 만들며 기존 회의를 유지합니다. 가져온 회의는 로컬 전용입니다.")
                             .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Button("검증하고 가져오기") { restoreArchive() }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
             }
             .disabled(busy)
             if let message { Text(message).font(.callout).fixedSize(horizontal: false, vertical: true) }
+            if busy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).accessibilityLabel("로컬 파일 처리 중")
+                    Text("로컬 파일 처리 중…").fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("작업 취소") { worker?.cancel(); previewWorker?.cancel() }
+                        .disabled(worker == nil && previewWorker == nil)
+                        .worklogHelp("진행 중인 아카이브 작업 취소")
+                }
+            }
             HStack {
-                if busy { ProgressView().controlSize(.small); Text("로컬 파일 처리 중…"); Button("작업 취소") { worker?.cancel(); previewWorker?.cancel() }.disabled(worker == nil && previewWorker == nil) }
                 Spacer()
-                Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                Button("닫기") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
+                    .worklogHelp("창 닫기", keys: "Esc")
             }
         }
-        .padding(24).frame(width: 540)
+        .padding(24).frame(minWidth: 480, idealWidth: 540, maxWidth: 640)
         .interactiveDismissDisabled(busy)
         .onDisappear { worker?.cancel(); previewWorker?.cancel() }
+    }
+    @ViewBuilder private var exportButtons: some View {
+        Button("파일 수·용량 확인") { prepareExport() }
+            .disabled(model.selected == nil)
+            .worklogHelp("내보낼 파일 수와 음성 용량 미리 확인")
+        Button("아카이브 저장…") { exportArchive() }
+            .disabled(exportPreview == nil)
+            .worklogHelp("선택한 회의를 .worklogmeeting 아카이브 폴더로 저장")
     }
     private func previewLabel(_ preview: MeetingArchivePreview) -> some View {
         Text("\(preview.includesAudio ? "원본 포함" : "텍스트만") · 음성 \(preview.audioFileCount)개 · \(ByteCountFormatter.string(fromByteCount: preview.audioBytes, countStyle: .file)) · 미포함/누락 원본 \(preview.missingTrackCount)개")
             .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
     private func prepareExport() {
         guard !busy, model.save(), let id = model.selected?.id else { return }
