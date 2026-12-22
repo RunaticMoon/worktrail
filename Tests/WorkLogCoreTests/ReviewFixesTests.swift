@@ -116,7 +116,7 @@ final class ReviewFixesTests: XCTestCase {
     // MARK: - CaptureModel.confirmCompletion 업무일
 
     @MainActor
-    func testConfirmCompletionSuccessResetsWorkDateToToday() throws {
+    func testConfirmCompletionSuccessResetsWorkDateToToday() async throws {
         let env = try environment()
         let today = env.calendar.workDate(of: env.options.clock.now())
         let yesterday = env.calendar.adding(days: -1, to: today)
@@ -137,7 +137,7 @@ final class ReviewFixesTests: XCTestCase {
     }
 
     @MainActor
-    func testConfirmCompletionFailureKeepsWorkDate() throws {
+    func testConfirmCompletionFailureKeepsWorkDate() async throws {
         let env = try environment()
         let today = env.calendar.workDate(of: env.options.clock.now())
         let yesterday = env.calendar.adding(days: -1, to: today)

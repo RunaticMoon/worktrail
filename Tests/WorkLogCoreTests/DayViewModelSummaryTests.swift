@@ -36,7 +36,7 @@ final class DayViewModelSummaryTests: XCTestCase {
 
     // MARK: 1. 상태별 집계·기한 지남·보류/취소·활동 없는 진행 중
 
-    @MainActor func testDayStatusSummaryCountsStatusesOverdueHeldAndActivityGap() throws {
+    @MainActor func testDayStatusSummaryCountsStatusesOverdueHeldAndActivityGap() async throws {
         let env = try environment(now: instant(wednesday))
         let tasks = env.tasks
 
@@ -179,7 +179,7 @@ final class DayViewModelSummaryTests: XCTestCase {
 
     // MARK: 3. 불러오기 실패 시 요약 초기화
 
-    @MainActor func testLoadFailureClearsSummaryAndWeekSummary() throws {
+    @MainActor func testLoadFailureClearsSummaryAndWeekSummary() async throws {
         let env = try environment(now: instant(wednesday))
         let task = try env.tasks.createTask(title: "작업", workDate: wednesday)
         _ = try env.tasks.addActivity(taskId: task.id, body: "활동", workDate: wednesday)

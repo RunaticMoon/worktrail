@@ -68,7 +68,7 @@ final class ChatGPTSettingsTests: XCTestCase {
         XCTAssertEqual(reopened.aiTaskProfiles.profiles, preferences)
     }
 
-    @MainActor func testAccountSwitchPreservesUnsavedChoicesWithoutPersistingThem() throws {
+    @MainActor func testAccountSwitchPreservesUnsavedChoicesWithoutPersistingThem() async throws {
         let environment = try environment()
         let store = AITaskProfileStore(dataRoot: environment.options.paths.dataRoot, ids: ids)
         var persisted = AITaskProfiles(profiles: [AIJobType.performanceReport.rawValue:
