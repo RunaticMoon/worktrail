@@ -736,15 +736,15 @@ private struct ReportWorkspace: View {
 
     private var evidenceDetails: some View {
         SectionDisclosure(title: "상세 성과 근거", summary: "근거 \(model.evidence.count)개", isExpanded: $evidenceExpanded) {
-            if model.evidence.isEmpty { Text("이 버전에 연결된 근거가 없습니다.").foregroundStyle(WorkLogTheme.muted) }
+            if model.evidence.isEmpty { Text("이 버전에 연결된 근거가 없습니다.").foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true) }
             ForEach(Array(model.evidence.enumerated()), id: \.offset) { _, row in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(row.sourceId) · 원본 버전 \(row.sourceRevision)").font(.caption).foregroundStyle(WorkLogTheme.muted)
+                    Text("\(row.sourceId) · 원본 버전 \(row.sourceRevision)").font(.caption).foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
                     if let source = model.sources.first(where: { $0.id == row.sourceId }) {
-                        if let date = source.workDate { Text("업무일: \(date.iso)").font(.callout) }
-                        Text(source.text).textSelection(.enabled)
+                        if let date = source.workDate { Text("업무일: \(KoreanDateLabel.monthDayWeekday(date, calendar: calendar, includeYear: true))").font(.callout) }
+                        Text(source.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8).accessibilityElement(children: .combine)
             }
         }
     }
