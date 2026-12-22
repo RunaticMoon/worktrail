@@ -107,35 +107,25 @@ struct SourceActivityPresentation {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("\(presentation.sourceName) 활동", systemImage: presentation.symbol)
-                        .font(.headline)
-                    Text(presentation.headline).font(.title2.weight(.semibold)).textSelection(.enabled)
-                    if let subtitle = presentation.subtitle { Text(subtitle).foregroundStyle(.secondary).textSelection(.enabled) }
-                    HStack(spacing: 6) {
-                        Text(record.occurredAt, style: .date)
-                        Text(record.occurredAt, style: .time)
-                    }
-                    .font(.callout).foregroundStyle(.secondary)
-                    .environment(\.timeZone, calendar.timeZone)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    headerInfo
+                    Spacer(minLength: 8)
+                    closeButton.fixedSize()
                 }
-                Spacer(minLength: 12)
-                Button("닫기", action: onClose).keyboardShortcut(.cancelAction).focused($closeFocused)
+                VStack(alignment: .leading, spacing: 8) {
+                    headerInfo
+                    closeButton
+                }
             }
-            HStack(spacing: 12) {
-                if let url = presentation.sourceURL {
-                    Link(destination: url) { Label("\(presentation.sourceName)에서 원본 열기", systemImage: "arrow.up.right.square") }
-                        .accessibilityIdentifier("source-activity.original-link")
-                }
-                if let onEdit {
-                    Button("기록 편집 · 업무 연결", action: onEdit)
-                        .accessibilityIdentifier("source-activity.edit")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { actionControls }
+                VStack(alignment: .leading, spacing: 8) { actionControls }
             }
             Divider()
             ScrollView {
                 Text(record.memo.body).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("source-activity.body")
             }
@@ -150,6 +140,51 @@ struct SourceActivityPresentation {
             return true
         })
         .onAppear { closeFocused = true }
+    }
+
+    private var headerInfo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("\(presentation.sourceName) 활동", systemImage: presentation.symbol)
+                .font(.headline)
+            Text(presentation.headline)
+                .font(.title2.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if let subtitle = presentation.subtitle {
+                Text(subtitle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            HStack(spacing: 6) {
+                Text(record.occurredAt, style: .date)
+                Text(record.occurredAt, style: .time)
+            }
+            .font(.callout).foregroundStyle(.secondary)
+            .environment(\.calendar, calendar.calendar)
+            .environment(\.timeZone, calendar.timeZone)
+            .environment(\.locale, Locale(identifier: "ko_KR"))
+        }
+    }
+
+    private var closeButton: some View {
+        Button("닫기", action: onClose)
+            .keyboardShortcut(.cancelAction)
+            .focused($closeFocused)
+            .worklogHelp("창 닫기", keys: "Esc")
+    }
+
+    @ViewBuilder private var actionControls: some View {
+        if let url = presentation.sourceURL {
+            Link(destination: url) { Label("\(presentation.sourceName)에서 원본 열기", systemImage: "arrow.up.right.square") }
+                .accessibilityIdentifier("source-activity.original-link")
+                .worklogHelp("브라우저에서 \(presentation.sourceName) 원본 열기")
+        }
+        if let onEdit {
+            Button("기록 편집 · 업무 연결", action: onEdit)
+                .accessibilityIdentifier("source-activity.edit")
+                .worklogHelp("메모 본문 편집 및 보고서 근거 업무 연결")
+        }
     }
 }
 #endif
