@@ -11,22 +11,39 @@ struct ActivityIntegrationSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("앱 실행 시 바로, 실행 중에는 1시간마다 최근 기록을 가져와 실제 활동 날짜의 GitHub·Jira 목록에 저장합니다. 다음 수집에서도 같은 기록을 중복 저장하지 않습니다.")
                 .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             connectionFields($model.draft.github, token: $model.githubToken)
             connectionFields($model.draft.jira, token: $model.jiraToken)
             Text("GitHub: 본인 push·PR·리뷰 이벤트. Jira: JQL 범위 안에서 본인이 만든 이슈·변경 이력·작업 시간 기록. 업무 상태는 자동 변경하지 않습니다.")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text("사내망/VPN에 연결된 Mac에서 수집합니다. GitHub 이벤트는 서버 보존 기간과 최대 300개 제한이 있으며, 처음에는 7일 전부터 오늘까지 가져옵니다. 수집 기록은 일반 기록과 같은 검색·보고서·AI 설정을 따릅니다.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("활동 수집 설정 저장") { model.save() }
-                    .disabled(!model.isLoaded || !model.isDirty || model.isRunning)
-                Button("지금 가져오기") {
-                    Task { await model.sync(manual: true); onImported() }
-                }.disabled(!model.isLoaded || model.isDirty || model.isRunning)
-                if model.isRunning { ProgressView().controlSize(.small) }
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { actionButtons }
+                VStack(alignment: .leading, spacing: 8) { actionButtons }
             }
-            if let message = model.message { Text(message).font(.callout).textSelection(.enabled) }
+            if let message = model.message {
+                Text(message).font(.callout).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }.disabled(model.isRunning)
+    }
+
+    @ViewBuilder private var actionButtons: some View {
+        Button("활동 수집 설정 저장") { model.save() }
+            .disabled(!model.isLoaded || !model.isDirty || model.isRunning)
+            .worklogHelp("활동 수집 주소·계정·토큰 설정 저장")
+        Button("지금 가져오기") {
+            Task { await model.sync(manual: true); onImported() }
+        }
+        .disabled(!model.isLoaded || model.isDirty || model.isRunning)
+        .worklogHelp("저장한 설정으로 GitHub·Jira 최근 활동 즉시 수집")
+        if model.isRunning {
+            ProgressView().controlSize(.small)
+                .accessibilityLabel("활동 기록 가져오는 중")
+        }
     }
 
     @ViewBuilder private func connectionFields(_ connection: Binding<ActivityConnection>, token: Binding<String>) -> some View {
@@ -40,6 +57,7 @@ struct ActivityIntegrationSettingsView: View {
                 if source == .jira {
                     Text("Scoped API 토큰은 https://api.atlassian.com/ex/jira/<cloudId> 주소를 사용하세요.")
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 TextField(source == .github ? "GitHub 사용자 이름" : "Atlassian 이메일", text: connection.account)
                     .autocorrectionDisabled()
@@ -53,6 +71,7 @@ struct ActivityIntegrationSettingsView: View {
                 }
                 Button("이 연결의 저장된 토큰 삭제…", role: .destructive) { tokenToRemove = source }
                     .disabled(connection.wrappedValue.baseURL.isEmpty)
+                    .worklogHelp("Keychain에 저장된 \(source.title) API 토큰 삭제")
                     .confirmationDialog("\(source.title) 저장된 토큰을 삭제할까요?", isPresented: Binding(
                         get: { tokenToRemove == source }, set: { if !$0 && tokenToRemove == source { tokenToRemove = nil } })) {
                         Button("토큰 삭제", role: .destructive) { model.removeToken(for: source); tokenToRemove = nil }

@@ -210,28 +210,55 @@ struct SettingsScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(StatusTone.warning.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            .background(contrast == .increased ? Color.clear : StatusTone.warning.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if contrast == .increased {
+                    RoundedRectangle(cornerRadius: 10).stroke(WorkLogTheme.text, lineWidth: 1)
+                }
+            }
         }
         if let message = model.message { InlineNotice(message: message) }
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
-            Button("변경 되돌리기") { model.reset() }
-                .worklogKeyboardActivation { model.reset() }.disabled(!model.hasChanges)
-                .focusable().worklogHelp("마지막 저장 설정으로 되돌리기")
-            Spacer(minLength: 8)
-            if model.hasChanges {
-                Text("저장하지 않은 변경사항")
-                    .font(.caption).foregroundStyle(WorkLogTheme.muted)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                revertButton.fixedSize()
+                Spacer(minLength: 8)
+                if model.hasChanges {
+                    Text("저장하지 않은 변경사항")
+                        .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize()
+                }
+                saveButton.fixedSize()
             }
-            Button(action: save) { ShortcutLabel(title: "설정 저장", keys: "⌘S") }
-                .buttonStyle(.borderedProminent)
-                .worklogKeyboardActivation(save)
-                .keyboardShortcut("s", modifiers: .command).disabled(!model.hasChanges)
-                .focusable().worklogHelp("설정 검증 후 저장 · 단축키 적용", keys: "⌘S")
+            VStack(alignment: .leading, spacing: 8) {
+                if model.hasChanges {
+                    Text("저장하지 않은 변경사항")
+                        .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    revertButton
+                    saveButton
+                }
+            }
         }
         .padding(WorkLogTheme.cardInset)
+    }
+
+    private var revertButton: some View {
+        Button("변경 되돌리기") { model.reset() }
+            .worklogKeyboardActivation { model.reset() }.disabled(!model.hasChanges)
+            .focusable().worklogHelp("마지막 저장 설정으로 되돌리기")
+    }
+
+    private var saveButton: some View {
+        Button(action: save) { ShortcutLabel(title: "설정 저장", keys: "⌘S") }
+            .buttonStyle(.borderedProminent)
+            .worklogKeyboardActivation(save)
+            .keyboardShortcut("s", modifiers: .command).disabled(!model.hasChanges)
+            .focusable().worklogHelp("설정 검증 후 저장 · 단축키 적용", keys: "⌘S")
     }
 
     private func save() { onSave(); errorFocused = !model.errors.isEmpty }
@@ -376,17 +403,15 @@ struct SettingsScreen: View {
                 TextField("기본 모델", text: $model.aiConnection.model, prompt: Text("deepseek-flash"))
                     .textFieldStyle(.roundedBorder)
                 SecureField("API 키", text: $apiKey).textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("API 키 저장") {
-                        Task { if await model.saveAPIKey(apiKey) { apiKey = "" } }
-                    }.disabled(apiKey.isEmpty)
-                    Button("저장된 키 삭제…", role: .destructive) { confirmsDeleteAPIKey = true }
-                        .confirmationDialog("저장된 API 키를 삭제할까요?", isPresented: $confirmsDeleteAPIKey) {
-                            Button("키 삭제", role: .destructive) { Task { apiKey = ""; await model.deleteAPIKey() } }
-                            Button("취소", role: .cancel) {}
-                        } message: {
-                            Text("현재 API 주소에 저장된 키를 macOS Keychain에서 삭제합니다. 다시 사용하려면 키를 새로 입력해 저장해야 합니다.")
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { apiKeyActions }
+                    VStack(alignment: .leading, spacing: 8) { apiKeyActions }
+                }
+                .confirmationDialog("저장된 API 키를 삭제할까요?", isPresented: $confirmsDeleteAPIKey) {
+                    Button("키 삭제", role: .destructive) { Task { apiKey = ""; await model.deleteAPIKey() } }
+                    Button("취소", role: .cancel) {}
+                } message: {
+                    Text("현재 API 주소에 저장된 키를 macOS Keychain에서 삭제합니다. 다시 사용하려면 키를 새로 입력해 저장해야 합니다.")
                 }
                 if let message = model.apiKeyMessage { hint(message) }
                 hint("키는 입력한 API 주소별로 macOS Keychain에 저장됩니다. 주소를 바꾸면 해당 주소의 키를 따로 저장하세요. 기본 URL 아래 /chat/completions를 사용합니다.")
@@ -409,6 +434,16 @@ struct SettingsScreen: View {
         }
     }
 
+    @ViewBuilder private var apiKeyActions: some View {
+        Button("API 키 저장") {
+            Task { if await model.saveAPIKey(apiKey) { apiKey = "" } }
+        }
+        .disabled(apiKey.isEmpty)
+        .worklogHelp("현재 API 주소의 키를 macOS Keychain에 저장")
+        Button("저장된 키 삭제…", role: .destructive) { confirmsDeleteAPIKey = true }
+            .worklogHelp("현재 API 주소에 저장된 키를 Keychain에서 삭제")
+    }
+
     private var aiTasksSection: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
@@ -417,6 +452,7 @@ struct SettingsScreen: View {
                     Button("모델 목록 불러오기") { Task { await model.refreshModels() } }
                         .worklogKeyboardActivation { Task { await model.refreshModels() } }
                         .disabled(model.isLoadingModels).focusable()
+                        .worklogHelp("연결된 AI 공급자에서 사용 가능한 모델 목록 조회")
                     if model.isLoadingModels {
                         ProgressView().controlSize(.small).accessibilityLabel("사용 가능한 모델 확인 중")
                     }
@@ -513,6 +549,7 @@ struct SettingsScreen: View {
                         .accessibilityLabel("백업 위치: \(backups.backupLocationLabel)")
                 }
                 Text(backups.lastSuccessLabel).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { backupActions(backups) }
                     VStack(alignment: .leading, spacing: 8) { backupActions(backups) }
