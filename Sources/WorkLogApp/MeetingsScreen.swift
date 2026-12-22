@@ -25,6 +25,7 @@ struct MeetingsScreen: View {
             ToolbarItem { MeetingArchiveControls(model: model) }
             ToolbarItem {
                 Button("새 회의", systemImage: "plus") { model.create() }
+                    .worklogHelp("새 회의록 만들기")
             }
         }
         .sheet(item: $model.taskReview) { MeetingTaskReviewSheet(model: model, review: $0) }
@@ -73,9 +74,10 @@ struct MeetingsScreen: View {
                     if let meeting = model.selected { deletedEditor(meeting) }
                     else if let url = model.recorder.recordingURL {
                         Text("복구할 녹음이 있지만 연결된 회의록을 찾지 못했습니다.")
-                        HStack {
-                            Button("녹음 내보내기…") { exportAudio(url) }
-                            Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
+                            .fixedSize(horizontal: false, vertical: true)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { orphanRecordingButtons(url) }
+                            VStack(alignment: .leading, spacing: 8) { orphanRecordingButtons(url) }
                         }
                     } else {
                         ContentUnavailableView {
@@ -94,10 +96,15 @@ struct MeetingsScreen: View {
 
     private func header(_ meeting: Meeting) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                TextField("회의 제목", text: $model.title).font(.title2).textFieldStyle(.roundedBorder)
-                WorkDatePicker(title: "회의 날짜", value: $model.workDate, calendar: model.calendar)
-                    .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    titleField.frame(minWidth: 220, maxWidth: .infinity)
+                    meetingDatePicker.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    titleField
+                    meetingDatePicker
+                }
             }.disabled(model.isSummarizing)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -150,18 +157,33 @@ struct MeetingsScreen: View {
         }
         Button { exportMeeting() } label: { Label("내보내기…", systemImage: "square.and.arrow.up") }
             .disabled(model.isSummarizing)
+            .worklogHelp("회의록을 텍스트 파일로 내보내기")
         Button(role: .destructive) { confirmingDelete = true } label: { Label("삭제", systemImage: "trash") }
             .disabled(!model.canDeleteSelected)
+            .worklogHelp("회의록을 휴지통으로 이동")
+    }
+
+    private var titleField: some View {
+        TextField("회의 제목", text: $model.title).font(.title2).textFieldStyle(.roundedBorder)
+    }
+
+    private var meetingDatePicker: some View {
+        WorkDatePicker(title: "회의 날짜", value: $model.workDate, calendar: model.calendar)
+    }
+
+    @ViewBuilder private func orphanRecordingButtons(_ url: URL) -> some View {
+        Button("녹음 내보내기…") { exportAudio(url) }
+        Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
     }
 
     @ViewBuilder private var messageBanner: some View {
         if let message = model.message {
-            InlineNotice(message: message)
-                .overlay(alignment: .topTrailing) {
-                    Button { model.message = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.borderless).padding(8)
-                        .accessibilityLabel("안내 닫기")
-                }
+            HStack(alignment: .top, spacing: 8) {
+                InlineNotice(message: message)
+                Button { model.message = nil } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("안내 닫기").worklogHelp("안내 닫기")
+            }
         }
     }
 
@@ -201,6 +223,7 @@ struct MeetingsScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("녹음하거나 음성 파일을 가져오면 구간별 전사가 여기에 표시됩니다. 다른 곳에서 받은 전사문은 아래에 붙여 넣을 수 있습니다.")
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     transcriptEditor
                 }.padding(6)
             }
@@ -210,6 +233,7 @@ struct MeetingsScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("요약과 내보내기에 쓰는 활성 전사본입니다. 직접 편집하면 수정본을 별도 버전으로 보존합니다.")
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     transcriptEditor
                 }.padding(.top, 6)
             }
