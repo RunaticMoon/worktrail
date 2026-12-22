@@ -1,9 +1,9 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 18:07 KST (기준 커밋: `1c3c402`, Cycle 6 PR #116 머지 완료 · Cycle 7 통합 완료)
+최종 갱신: 2026-12-22 19:13 KST (기준 커밋: `3826a59`, Cycle 7 PR #119 머지 완료 · Cycle 8 통합 완료)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
-> 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle7.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
+> 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle8.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
 
 ---
 
@@ -330,12 +330,63 @@
 
 ---
 
+### [중간] Cycle 8 대상 — 주제: 회의록 작성·아카이브·로컬 검색·근거·녹음 컨트롤 960pt/대비 높이기/캘린더/접근성 (`improve/ux-cycle-8-meeting-workflows-ux`)
+
+#### UX-33 · `MeetingAuthoringViews` 대비 높이기 경고·`DatePicker` 캘린더 명시·좁은 행 래핑(App)
+- **상태**: 완료 (Ticket 8-1 · Cycle 8 PR)
+- **화면**: 회의록 작성·업무 연결 검토 (`MeetingAuthoringViews`)
+- **파일:줄**: `Sources/WorkLogApp/MeetingAuthoringViews.swift:12-60`, `84`, `165-182`
+- **문제**: 원시 `.foregroundStyle(.orange)` 경고 4건이 대비 높이기를 무시, `DatePicker("실제 회의 시각")`에 `WorkCalendar` calendar/timeZone/`ko_KR` 미명시, 저장/액션 행 고정 `HStack` 및 긴 문구 줄바꿈·툴팁 누락.
+- **근거**: 코드 근거·미확인 (`MeetingAuthoringViews.swift`)
+- **영향**: 대비 높이기 가독성·시간대/로케일 일관성 저하 및 좁은 창 압박.
+- **제안**: `colorSchemeContrast` 대응 경고 `Label`, `DatePicker` 환경 명시, `ViewThatFits`·줄바꿈·`.worklogHelp` 적용.
+
+#### UX-34 · `MeetingArchiveControls` 유연 시트 폭·줄바꿈·작업 중 행 분리·툴팁(App)
+- **상태**: 완료 (Ticket 8-2 · Cycle 8 PR)
+- **화면**: 회의 아카이브 (`MeetingArchiveControls`)
+- **파일:줄**: `Sources/WorkLogApp/MeetingArchiveControls.swift:9`, `36-75`
+- **문제**: 고정 `.frame(width: 540)`, 내보내기 버튼 고정 `HStack`, 긴 제목/안내 줄바꿈 누락, 작업 중 행과 닫기 버튼이 한 줄에 혼재.
+- **근거**: 코드 근거·미확인 (`MeetingArchiveControls.swift`)
+- **영향**: 큰 글씨/좁은 폭에서 아카이브 시트 잘림.
+- **제안**: `.frame(minWidth: 480, idealWidth: 540, maxWidth: 640)`, 내보내기 `ViewThatFits`, 작업 중 행 분리·`.accessibilityHidden(true)` 스피너·툴팁 보강.
+
+#### UX-35 · `MeetingLocalSearchSheet` 오류 대비 높이기·IME 보호·좁은 푸터·VoiceOver(App)
+- **상태**: 완료 (Ticket 8-3 · Cycle 8 PR)
+- **화면**: 회의 로컬 검색 (`MeetingLocalSearchSheet`)
+- **파일:줄**: `Sources/WorkLogApp/MeetingLocalSearchSheet.swift:18-50`
+- **문제**: 오류 메시지가 원시 `.red`이고 줄바꿈 누락, `.onKeyPress(.return)`에 `worklogHasMarkedText` IME 가드 누락, 결과 행 통합 VoiceOver 라벨 누락, 하단 푸터 고정 `HStack`.
+- **근거**: 코드 근거·미확인 (`MeetingLocalSearchSheet.swift`)
+- **영향**: 한국어 IME 조합 중 Enter 오동작 위험, 대비 높이기/VoiceOver 일관성 저하.
+- **제안**: `colorSchemeContrast` 대응 오류 `Label`, `worklogHasMarkedText` 가드, 행 VoiceOver 라벨, 푸터 `ViewThatFits`·툴팁 적용.
+
+#### UX-36 · `TaskMeetingEvidenceView` 원문 변경 경고 대비 높이기·줄바꿈·툴팁(App)
+- **상태**: 완료 (Ticket 8-4 · Cycle 8 PR)
+- **화면**: 업무 상세 > 회의 근거 (`TaskMeetingEvidenceView`)
+- **파일:줄**: `Sources/WorkLogApp/TaskMeetingEvidenceView.swift:13-32`
+- **문제**: 원문 변경 경고가 원시 `.orange`이고 로컬 전용/휴지통/담당자/인용구 문구에 줄바꿈 누락, 원 회의 열기 버튼 툴팁 누락.
+- **근거**: 코드 근거·미확인 (`TaskMeetingEvidenceView.swift`)
+- **영향**: 좁은 업무 상세 시트에서 근거 잘림 및 대비 높이기 불일치.
+- **제안**: `colorSchemeContrast` 대응 경고 `Label`, 전체 문구 줄바꿈, `.worklogHelp` 추가.
+
+#### UX-37 · `MeetingAudioViews` 진행 행 분리/래핑·녹음 피커 `ViewThatFits`·모델 준비 대비 높이기(App)
+- **상태**: 완료 (Ticket 8-5 · Cycle 8 PR)
+- **화면**: 회의록 > 녹음·모델 준비 (`MeetingAudioViews`)
+- **파일:줄**: `Sources/WorkLogApp/MeetingAudioViews.swift:15-160`
+- **문제**: 가져오기 `ProgressView`가 `primaryControls` `ViewThatFits` 내부에 혼재, 녹음 장치·회의 앱 피커·정밀 처리 행이 고정 `HStack`, 모델 준비 체크마크가 원시 `Color.green`, 설명 캡션 줄바꿈 누락.
+- **근거**: 코드 근거·미확인 (`MeetingAudioViews.swift`)
+- **영향**: 좁은 분할 창에서 피커/진행 행 압박 및 대비 높이기 불일치.
+- **제안**: 가져오기 행 분리 + 가져오기/정밀 처리 `ViewThatFits`·장식 스피너 `.accessibilityHidden(true)`(교차 검토 반영), 장치/앱 피커 `ViewThatFits`, 체크마크 대비 높이기, 줄바꿈·툴팁 보강.
+
+---
+
 ### [낮음] 후속 후보 — 추후 관찰·검토 대상
-- `CapturePanel` · `SearchPanel` · `MeetingAudioViews` · `SecretsScreen` 960pt/VoiceOver/대비 높이기 추가 점검
+- `MeetingAudioViews.swift:315`, `479`: 잔여 `.foregroundStyle(.orange)` 경고 대비 높이기 전환(Cycle 8 교차 검토 Low)
+- `CapturePanel` · `SearchPanel` · `SecretsScreen` · `SecretEditorView` 960pt/VoiceOver/대비 높이기 추가 점검
 
 ---
 
 ## 완료 이력
+- **Cycle 7 — PR #119 (`3826a59`, 2026-12-22 18:40 KST 머지)**: UX-27 ~ UX-32 완료 (`PromptEditorView` 4버튼 푸터 `ViewThatFits`·편집 대상 VoiceOver, `DiagnosticSettingsSection` 저장 불가 경고 대비 높이기·액션 바 `ViewThatFits`·`ProgressView` 분리, `TaskNotificationScheduler` 마감 알림 `KoreanDateLabel`, `MeetingsScreen` 헤더/고아 녹음 `ViewThatFits`·배너 닫기 겹침 방지, `ProjectCreationSheet` 유연 폭·툴팁, `RelatedRecordPicker` 단축키 VoiceOver·툴팁 + 읽기 전용 교차 검토 M1 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,301/1,301 통과, `distribution/tests` 64/64 OK(2 skip), `WorkLogReviewCycle7.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(11m43s).
 - **Cycle 6 — PR #116 (`9a21bf6`, 2026-12-22 16:48 KST 머지)**: UX-22 ~ UX-26 완료 (`GraphScreen`/`AppRootView` 명시적 `WorkCalendar`·인스펙터 날짜 통일·`ViewThatFits`, `SourceActivityDetailView` `ko_KR`/calendar/timeZone·좁은 헤더/액션, `BackupScreen` `ko_KR` 타임스탬프·실패 경고 대비 높이기, `SettingsScreen` 푸터/API 키 `ViewThatFits`·오류 배너 대비 높이기, `ActivityIntegrationSettingsView` 줄바꿈·`ViewThatFits`·`ProgressView` VoiceOver + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,301/1,301 통과, `distribution/tests` 63/63 OK(2 skip), `WorkLogReviewCycle6.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(8m28s).
 - **Cycle 5 — PR #113 (`ea022cb`, 2026-12-22 15:24 KST 머지)**: UX-16 ~ UX-21 완료 (`MemoDetailScreen` 한국어 날짜·`"개정"`·대비 높이기·`ViewThatFits`·`DateFormatter` 캐싱, `TaskDetailScreen` 이력 날짜 통일·`activityComposer` `ViewThatFits`, `TaskEditingSheets` 원래 기록 날짜·줄바꿈·툴팁, `SearchScreen`/`SourceRecordSheet` 날짜 통일·좁은 헤더, `ReportsScreen` 상세 성과 근거 날짜·줄바꿈, `MarkdownDocumentView` 제목/인용구 줄바꿈·코드 블록 언어 VoiceOver + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,294/1,294 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle5.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(12m50s).
 - **Cycle 4 — PR #112 (`ffce87a`, 2026-12-22 09:48 KST 머지)**: UX-11 ~ UX-15 완료 (`TaskListScreen` 중복 VoiceOver 마감 문구 수정·`ViewThatFits`, `TaskDetailScreen` 마감 지남 경고·한국어 날짜 통일, `ProjectsScreen` VoiceOver 한국어 날짜·줄바꿈·툴팁, `SearchScreen` 상단 범위 바 `ViewThatFits`, `SubmissionReportRichView` 제목 줄바꿈·항목 VoiceOver + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,294/1,294 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle4.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(11m35s).

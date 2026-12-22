@@ -67,7 +67,7 @@ private struct MeetingArchiveSheet: View {
             if let message { Text(message).font(.callout).fixedSize(horizontal: false, vertical: true) }
             if busy {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small).accessibilityLabel("로컬 파일 처리 중")
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
                     Text("로컬 파일 처리 중…").fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button("작업 취소") { worker?.cancel(); previewWorker?.cancel() }

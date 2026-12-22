@@ -17,11 +17,21 @@ struct MeetingAudioControlsView: View {
                     VStack(alignment: .leading, spacing: 8) { primaryControls }
                 }
                 if model.isImporting {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).accessibilityLabel("음성 파일 가져오는 중")
-                        Text("음성 파일 처리 중…").font(.callout).fixedSize(horizontal: false, vertical: true)
-                        Button("가져오기 취소") { model.cancelTranscription() }
-                            .worklogHelp("진행 중인 음성 파일 가져오기 취소")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text("음성 파일 처리 중…").font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Button("가져오기 취소") { model.cancelTranscription() }
+                                .worklogHelp("진행 중인 음성 파일 가져오기 취소")
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                                Text("음성 파일 처리 중…").font(.callout).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Button("가져오기 취소") { model.cancelTranscription() }
+                                .worklogHelp("진행 중인 음성 파일 가져오기 취소")
+                        }
                     }
                 }
                 if model.audio.isCapturing {
@@ -36,11 +46,21 @@ struct MeetingAudioControlsView: View {
                         .disabled(model.audio.isCapturing)
                 }
                 if model.audio.isFinalizing {
-                    HStack {
-                        ProgressView().controlSize(.small).accessibilityLabel("정밀 처리 진행 중")
-                        Text("원본으로 정밀 처리 중…").fixedSize(horizontal: false, vertical: true)
-                        Button("정밀 처리 중지") { model.audio.cancelFinalization() }
-                            .worklogHelp("진행 중인 정밀 전사·화자 구분 중지")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text("원본으로 정밀 처리 중…").fixedSize(horizontal: false, vertical: true)
+                            Button("정밀 처리 중지") { model.audio.cancelFinalization() }
+                                .worklogHelp("진행 중인 정밀 전사·화자 구분 중지")
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                                Text("원본으로 정밀 처리 중…").fixedSize(horizontal: false, vertical: true)
+                            }
+                            Button("정밀 처리 중지") { model.audio.cancelFinalization() }
+                                .worklogHelp("진행 중인 정밀 전사·화자 구분 중지")
+                        }
                     }
                 }
                 if let value = model.audio.finalMessage { Text(value).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
