@@ -307,7 +307,7 @@ struct AppRootView: View {
                     onOpenSecrets: { controller.route = .secrets }, onOpenMeeting: { controller.openMeeting($0) })
             }
         case .graph:
-            if let graph = controller.graph { GraphScreen(model: graph, onOpen: { controller.openGraphNode($0) }) }
+            if let graph = controller.graph { GraphScreen(model: graph, calendar: environment.calendar, onOpen: { controller.openGraphNode($0) }) }
         case .weekly:
             if let reports = controller.reportModel, let plan = controller.plan, let quiz = controller.quiz {
                 WeeklyReportScreen(model: reports, plan: plan, quiz: quiz, calendar: environment.calendar,

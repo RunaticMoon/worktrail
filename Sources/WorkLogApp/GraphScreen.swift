@@ -7,6 +7,7 @@ import WorkLogCore
 @MainActor
 struct GraphScreen: View {
     @Bindable var model: GraphModel
+    let calendar: WorkCalendar
     let onOpen: (GraphNode) -> Void
 
     @State private var zoom: CGFloat = 1
@@ -473,8 +474,12 @@ struct GraphScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let subtitle = node.subtitle, !subtitle.isEmpty {
                 Text(subtitle).font(.callout).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let date = node.date { LabeledContent("날짜", value: date.iso).font(.callout) }
+            if let date = node.date {
+                LabeledContent("날짜", value: KoreanDateLabel.monthDayWeekday(date, calendar: calendar, includeYear: true))
+                    .font(.callout)
+            }
             if node.id.kind == .reportVersion {
                 if let family = node.reportFamily { LabeledContent("리포트 종류", value: familyLabel(family)).font(.callout) }
                 if let version = node.reportVersionNumber { LabeledContent("버전", value: "v\(version)").font(.callout) }
@@ -483,13 +488,9 @@ struct GraphScreen: View {
                 Label("당시 근거 스냅샷", systemImage: "clock.badge.questionmark")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            HStack {
-                Button("열기", systemImage: "arrow.up.forward.square") { open(node) }
-                    .focusable()
-                    .worklogKeyboardActivation { open(node) }
-                    .disabled(node.record == nil || node.id.kind == .historicalSource)
-                Button("주변 보기", systemImage: "scope") { model.focusOnSelection() }.focusable()
-                    .worklogKeyboardActivation { model.focusOnSelection() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { inspectorActions(node) }
+                VStack(alignment: .leading, spacing: 8) { inspectorActions(node) }
             }
             let neighbors = model.neighbors(of: node.id)
             Divider()
@@ -513,6 +514,7 @@ struct GraphScreen: View {
                         }
                         Label(item.node.title, systemImage: GraphModel.symbol(for: item.node.id.kind))
                             .font(.callout).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         if let revision = item.edge.evidence?.sourceRevision {
                             Text("당시 원문 개정 \(revision)").font(.caption).foregroundStyle(.secondary)
                         }
@@ -522,6 +524,17 @@ struct GraphScreen: View {
                     .accessibilityHint("연결된 노드 선택")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func inspectorActions(_ node: GraphNode) -> some View {
+        Button("열기", systemImage: "arrow.up.forward.square") { open(node) }
+            .focusable()
+            .worklogKeyboardActivation { open(node) }
+            .disabled(node.record == nil || node.id.kind == .historicalSource)
+            .worklogHelp("선택한 기록 원문 열기")
+        Button("주변 보기", systemImage: "scope") { model.focusOnSelection() }.focusable()
+            .worklogKeyboardActivation { model.focusOnSelection() }
+            .worklogHelp("선택한 노드 주변 2단계 연결 보기")
     }
 
     private func familyLabel(_ family: String) -> String {
@@ -557,6 +570,7 @@ struct GraphScreen: View {
                     }
                     Text("화살표는 연결 방향, 이중 테두리는 선택한 노드, 굵은 테두리는 이웃 노드입니다.")
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }.font(.caption).padding(.top, 8)
             }
             Text("직접 연결은 리포트 근거나 업무 완료에 영향을 주지 않습니다")
