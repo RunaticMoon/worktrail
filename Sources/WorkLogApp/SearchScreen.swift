@@ -76,11 +76,15 @@ import WorkLogCore
 
     private var searchContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                scopePicker
-                Button("회의 (로컬)", systemImage: "waveform") { showingMeetingSearch = true }
-                    .disabled(onOpenMeeting == nil)
-                    .accessibilityIdentifier("search.scope.meetings")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    scopePicker.fixedSize(horizontal: true, vertical: true)
+                    meetingSearchButton.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    scopePicker
+                    meetingSearchButton
+                }
             }
             queryField
             searchResults
@@ -109,6 +113,13 @@ import WorkLogCore
         .accessibilityLabel("검색 범위")
         .accessibilityIdentifier("search.scope")
         .worklogHelp("검색 범위 · \(scopeModifier)1 전체 · \(scopeModifier)2 기록 · \(scopeModifier)3 업무 · \(scopeModifier)4 Secret · \(scopeModifier)5 리포트 · ⌃Tab 다음 범위")
+    }
+
+    private var meetingSearchButton: some View {
+        Button("회의 (로컬)", systemImage: "waveform") { showingMeetingSearch = true }
+            .disabled(onOpenMeeting == nil)
+            .worklogHelp("로컬 회의록 검색 열기")
+            .accessibilityIdentifier("search.scope.meetings")
     }
 
     private var scopeItems: [SegmentedFilterItem<SearchScope>] {

@@ -1,6 +1,6 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 03:50 KST (기준 커밋: `7cb5a06`, PR #109 머지 후 · Cycle 3 통합 완료)
+최종 갱신: 2026-12-22 09:26 KST (기준 커밋: `213c798`, v0.18.0 릴리즈 워크플로 진행 중 · Cycle 4 통합 완료)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
 > 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle2.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
@@ -97,7 +97,7 @@
 ### [중간] Cycle 3 대상 — 주제: 성과 보충 질문·리포트 보관함 문구/접근성·오류 복구 일관성 (`improve/ux-cycle-3-quiz-library-ux`)
 
 #### UX-09 · `QuizModel` AI 작업 상태 한국어화 및 `QuizCard` AI 미연결 복구 동선(Core + App)
-- **상태**: 완료 (Ticket 3-1 `QuizModel` + Ticket 3-2 `QuizCard`/`ReportsScreen` · Cycle 3 PR)
+- **상태**: 완료 (Ticket 3-1 `QuizModel` + Ticket 3-2 `QuizCard`/`ReportsScreen` · PR #110)
 - **화면**: 성과 보충 질문 (`QuizModel`, `QuizCard`)
 - **파일:줄**: `Sources/WorkLogCore/Presentation/QuizModel.swift:39`, `Sources/WorkLogApp/QuizCard.swift:20-23`
 - **문제**: `QuizModel`이 `result.jobStatus.rawValue` 영어 내부 코드(`blocked_auth`, `failed` 등)를 사용자에게 노출. `QuizCard`에 AI 미연결 시 설정 이동 버튼이 없음.
@@ -106,7 +106,7 @@
 - **제안**: `QuizModel`의 `jobStatus` 한국어 매핑 + 단위 테스트, `QuizCard`에 선택적 `onOpenSettings` 복구 버튼 연결.
 
 #### UX-10 · `ReportLibraryScreen` 확정본 배지 VoiceOver 라벨 보강 및 복사 단축키(⇧⌘C) 지원(App)
-- **상태**: 완료 (Ticket 3-3 `ReportLibraryScreen` · Cycle 3 PR)
+- **상태**: 완료 (Ticket 3-3 `ReportLibraryScreen` · PR #110)
 - **화면**: 리포트 보관함 (`ReportLibraryScreen`)
 - **파일:줄**: `Sources/WorkLogApp/ReportLibraryScreen.swift:141-145`, `253-256`
 - **문제**: 최신 버전과 별개로 `확정 vN` 배지가 표시되는 행에서 `.accessibilityLabel`에 확정본 버전 정보가 빠짐. 또한 보관함의 `[본문 복사]`에 `⇧⌘C` 단축키와 툴팁이 빠져 `ReportsScreen`과 불일치.
@@ -114,17 +114,59 @@
 - **영향**: VoiceOver 정보 누락 및 키보드 복사 동선 불일치.
 - **제안**: `accessibilityLabel`에 `확정 vN` 포함, `[본문 복사]`에 `.keyboardShortcut("c", modifiers: [.command, .shift])`와 `.worklogHelp` 추가.
 
-#### UX-11 · `SubmissionReportRichView` 빈 줄·긴 문구 VoiceOver 및 대비 높이기 확인
-- **상태**: 백로그
+---
+
+### [중간] Cycle 4 대상 — 주제: 업무·프로젝트·검색·주간보고 서식 마감/날짜 한국어 통일·좁은 창 래핑·VoiceOver 정합성 (`improve/ux-cycle-4-task-project-search-ux`)
+
+#### UX-11 · `SubmissionReportRichView` 긴 그룹 제목 줄바꿈 및 항목 VoiceOver 보강(App)
+- **상태**: 완료 (Ticket 4-4 · Cycle 4 PR; 실기 렌더링 육안 점검은 미검증 유지)
 - **화면**: 주간보고 (`SubmissionReportRichView`)
 - **파일:줄**: `Sources/WorkLogApp/SubmissionReportRichView.swift:29-48`
-- **문제**: 긴 항목 텍스트와 `TaskStatusBadge`가 `HStack(alignment: .firstTextBaseline)`로 결합될 때 좁은 폭에서 배지/텍스트 정렬과 긴 그룹 제목 줄바꿈을 실기에서 확인 필요.
-- **근거**: 코드 근거·미확인 (`SubmissionReportRichView.swift:29-48`)
-- **영향**: 좁은 창에서의 가독성.
-- **제안**: 실기 fixture 검증 후 필요 시 `ViewThatFits` 보강.
+- **문제**: `.heading`에 `.fixedSize(horizontal: false, vertical: true)`가 누락되어 좁은 창에서 긴 한국어 그룹 제목이 잘릴 수 있고, `.item` 행의 VoiceOver 읽기 순서가 명시적 라벨로 고정되어 있지 않음. (실기 렌더링 육안 점검은 별도 미검증으로 유지)
+- **근거**: 코드 근거·미확인 (`SubmissionReportRichView.swift:32-44`)
+- **영향**: 좁은 창에서의 가독성 및 VoiceOver 안내 정확도.
+- **제안**: `.heading` 줄바꿈 보강 및 `.item` 명시적 `.accessibilityLabel("\(status.koreanLabel), \(displayText(text))")` 추가.
+
+#### UX-12 · `TaskListScreen` VoiceOver 마감 문구 중복 버그 수정 및 960pt 필터·하단 바 래핑(App)
+- **상태**: 완료 (Ticket 4-1 · Cycle 4 PR)
+- **화면**: 업무 목록 (`TaskListScreen`)
+- **파일:줄**: `Sources/WorkLogApp/TaskListScreen.swift:127-132`, `241-255`, `423`
+- **문제**: (1) `TaskListRow.dueLabel`에 이미 `"마감 지남 · ..."` / `"마감 ..."`이 포함되어 있는데 `rowLabel(_:)`가 접두사를 한 번 더 붙여 VoiceOver가 `"마감 지남 마감 지남 · ..."` / `"마감 마감 ..."`으로 중복 발화함. (2) `executionControls`와 하단 동작·단축키 바가 고정 `HStack`이라 960pt 창에서 눌리거나 잘릴 수 있음. (3) 단축키 힌트에 VoiceOver 라벨 누락.
+- **근거**: 코드 근거·미확인 (`TaskListScreen.swift:127-132`, `241-255`, `423`; `TaskListModel.swift:66`)
+- **영향**: VoiceOver 중복 읽기 결함 및 좁은 창 필터 가독성 저하.
+- **제안**: `rowLabel` 중복 접두사 제거, `executionControls`·하단 바 `ViewThatFits` 적용, 단축키 VoiceOver 라벨 추가.
+
+#### UX-13 · `TaskDetailScreen` 마감 지남 경고 표기·한국어 날짜 통일·단축키 VoiceOver(App)
+- **상태**: 완료 (Ticket 4-2 · Cycle 4 PR)
+- **화면**: 업무 상세 (`TaskDetailScreen`)
+- **파일:줄**: `Sources/WorkLogApp/TaskDetailScreen.swift:67`, `85`, `211`, `243`, `315-317`
+- **문제**: (1) `taskStatus`에서 마감일을 `"마감 2026-10-05"` 원시 ISO로 표시하며 미완료 마감 지남 경고(`마감 지남 · 날짜`, 경고 아이콘/대비 높이기)가 누락됨(`TaskListScreen`·`ProjectsScreen`·`DayScreen`과 불일치). (2) `asOfBanner`와 `completionConfirmation`도 원시 ISO 날짜를 노출함. (3) 안내/단축키 문구에 줄바꿈·VoiceOver 라벨 누락.
+- **근거**: 코드 근거·미확인 (`TaskDetailScreen.swift:67`, `85`, `211`, `243`, `315-317`)
+- **영향**: 마감 지연 업무 인지 일관성 저하 및 날짜 표시 불일치.
+- **제안**: `KoreanDateLabel` 한국어 날짜 통일, `taskStatus` 마감 지남 경고(대비 높이기 대응) 추가, 단축키 VoiceOver 라벨·줄바꿈 보강.
+
+#### UX-14 · `ProjectsScreen` VoiceOver 한국어 날짜 통일·좁은 폭 줄바꿈·회의 버튼 툴팁(App)
+- **상태**: 완료 (Ticket 4-3 · Cycle 4 PR)
+- **화면**: 프로젝트 (`ProjectsScreen`)
+- **파일:줄**: `Sources/WorkLogApp/ProjectsScreen.swift:43`, `119`, `264`, `446`, `462`
+- **문제**: (1) `taskRowLabel`이 VoiceOver에 `row.dueOn?.iso` 원시 ISO 날짜를 노출(화면 표시는 한국어 날짜). (2) 긴 프로젝트명·컴팩트 마감 문구·하단 단축키 안내에 줄바꿈(`.fixedSize(horizontal: false, vertical: true)`) 및 단축키 VoiceOver 라벨 누락. (3) `연결된 회의 N개` 버튼 툴팁 누락.
+- **근거**: 코드 근거·미확인 (`ProjectsScreen.swift:43`, `119`, `264`, `446`, `462`)
+- **영향**: VoiceOver 날짜 불일치 및 좁은 창 줄바꿈 깨짐.
+- **제안**: `taskRowLabel` 한국어 날짜 통일, 줄바꿈·단축키 VoiceOver·회의 버튼 툴팁 보강.
+
+#### UX-15 · `SearchScreen` 좁은 창 상단 범위 바 `ViewThatFits` 래핑(App)
+- **상태**: 완료 (Ticket 4-4 · Cycle 4 PR)
+- **화면**: 검색 (`SearchScreen`)
+- **파일:줄**: `Sources/WorkLogApp/SearchScreen.swift:81-86`
+- **문제**: 상단 `HStack`에 5개 세그먼트 `scopePicker`(최대 600pt)와 `회의 (로컬)` 버튼이 고정 배치되어 960pt 창이나 `SearchPanel`에서 가로 압박 발생.
+- **근거**: 코드 근거·미확인 (`SearchScreen.swift:81-86`)
+- **영향**: 좁은 폭에서 검색 범위 버튼 잘림.
+- **제안**: `ViewThatFits(in: .horizontal)` 적용 및 회의 버튼 툴팁 추가.
 
 ---
 
 ## 완료 이력
+- **Release v0.18.0 — PR #111 (`213c798`, 2026-12-22 09:10 KST 머지)**: `VERSION` `0.17.0` → `0.18.0`, `macos-release.yml` 정식 배포 실행 중(PR #107, #108, #109, #110 포함).
+- **Cycle 3 — PR #110 (`c8891f9`, 2026-12-22 04:07 KST 머지)**: UX-09 ~ UX-10 완료 (Ticket 3-1 `QuizModel` 한국어 작업 상태 라벨 + `QuizModelStatusTests`, Ticket 3-2 `QuizCard` AI 미연결 `설정에서 연결`·`WorkCalendar` 명시·줄바꿈, Ticket 3-3 `ReportLibraryScreen` 확정본 배지 VoiceOver 라벨·`⇧⌘C` 복사 단축키 + 읽기 전용 교차 검토 반영 `ReportsScreen.aiJobStatusTitle` 단일화). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,294/1,294 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle3.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(12m10s). 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.
 - **Cycle 2 — PR #109 (`7cb5a06`, 2026-12-22 03:37 KST 머지)**: UX-05 ~ UX-08 완료 (Ticket 2-1 `ReportsModel` 제출 전 점검·지난주 대비·다음 행동 안내 + `ReportsReviewSummaryTests`, Ticket 2-2 `PlanScreen` 좁은 창 `ViewThatFits`, Ticket 2-3 `ReportDiffView` 줄 수 요약·대비 높이기, Ticket 2-4 `ReportsScreen` 제출 전 점검·원문/미리보기 토글·상단 상태 피드백, Ticket 2-5 `ReportsScreen` 버전 배지·재생성 카드·AI 설정 복구 링크·아이콘 버튼·단축키 안내 + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,279/1,279 통과, `distribution/tests` 60/60 OK(5 skip), `WorkLogReviewCycle2.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(11m25s). 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.
 - **Cycle 1 — PR #107 (`a887155`, 2026-12-22 02:27 KST 머지)**: UX-01 ~ UX-04 완료 (Ticket 1-1 `DayViewModel` 일일·주간 요약, Ticket 1-2 `DayScreen` 요약 스트립·주간/일간 연결, Ticket 1-3 `DayScreen` 마감 지남·기록 유무·빈 상태 복구·VoiceOver, Ticket 1-4 `ReportRangeLabel` 포함 범위 한국어화 및 일간/기간 버튼 비활성화). 검증: macOS 26 SDK `swift build --build-tests` 통과, `swift test` 1,276/1,276 통과, `distribution/tests` 60/60 OK(5 skip), GitHub Actions `macOS build/build-and-test` 통과. 미검증: 로컬 비대화형 셸 권한 제한으로 스크린샷 렌더링·AX 트리 자동화·IME·VoiceOver 실제 발화.
