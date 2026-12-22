@@ -114,11 +114,15 @@ import WorkLogCore
                         if let selection { proxy.scrollTo(selection) }
                     }
                 }
-                HStack(spacing: 12) {
-                    Button("선택한 업무 열기") { if let selection { onOpen(selection) } }
-                        .disabled(selection == nil).worklogHelp("선택한 업무 상세 열기", keys: "Return")
-                    Text("⌘⌥F 찾기 · ↑↓ 선택 · Return 열기")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        openSelectionButton
+                        shortcutHint.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        openSelectionButton
+                        shortcutHint.fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -223,21 +227,37 @@ import WorkLogCore
         }
     }
 
+    private var openSelectionButton: some View {
+        Button("선택한 업무 열기") { if let selection { onOpen(selection) } }
+            .disabled(selection == nil).worklogHelp("선택한 업무 상세 열기", keys: "Return")
+    }
+
+    private var shortcutHint: some View {
+        Text("⌘⌥F 찾기 · ↑↓ 선택 · Return 열기")
+            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+            .accessibilityLabel("단축키: Command Option F 찾기, 위아래 화살표 선택, Return 열기")
+    }
+
     private var executionControls: some View {
-        HStack(spacing: 12) {
-            Picker("실행 조건", selection: $model.executionFilter) {
-                ForEach(TaskExecutionFilter.allCases, id: \.self) { filter in
-                    Text("\(filter.rawValue) (\(model.matchingRows(execution: filter, state: model.stateFilter).filter { projectFilter.includes($0) }.count))").tag(filter)
-                }
-            }.pickerStyle(.menu).accessibilityIdentifier("task-list-execution-filter")
-            Picker("상태", selection: $model.stateFilter) {
-                ForEach(TaskStateFilter.allCases, id: \.self) { state in
-                    Text("\(state.rawValue) (\(model.matchingRows(execution: model.executionFilter, state: state).filter { projectFilter.includes($0) }.count))").tag(state)
-                }
-            }.pickerStyle(.menu).accessibilityIdentifier("task-list-state-filter")
-            if isFiltering { Button("필터 초기화", action: clearFilters).accessibilityIdentifier("task-list-clear-filters") }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { executionControlItems }
+            VStack(alignment: .leading, spacing: 8) { executionControlItems }
         }
         .help("오늘 마감·지연·계획·마감 없음은 기본으로 완료·취소를 제외합니다. 상태를 지정하면 해당 상태만 표시합니다.")
+    }
+
+    @ViewBuilder private var executionControlItems: some View {
+        Picker("실행 조건", selection: $model.executionFilter) {
+            ForEach(TaskExecutionFilter.allCases, id: \.self) { filter in
+                Text("\(filter.rawValue) (\(model.matchingRows(execution: filter, state: model.stateFilter).filter { projectFilter.includes($0) }.count))").tag(filter)
+            }
+        }.pickerStyle(.menu).accessibilityIdentifier("task-list-execution-filter")
+        Picker("상태", selection: $model.stateFilter) {
+            ForEach(TaskStateFilter.allCases, id: \.self) { state in
+                Text("\(state.rawValue) (\(model.matchingRows(execution: model.executionFilter, state: state).filter { projectFilter.includes($0) }.count))").tag(state)
+            }
+        }.pickerStyle(.menu).accessibilityIdentifier("task-list-state-filter")
+        if isFiltering { Button("필터 초기화", action: clearFilters).accessibilityIdentifier("task-list-clear-filters") }
     }
 
     private var filterControls: some View {
@@ -418,7 +438,7 @@ import WorkLogCore
     private func rowLabel(_ row: TaskListRow) -> String {
         var parts = [row.title, "전체 상태 \(row.status?.koreanLabel ?? "상태 없음")"]
         if !row.projectNames.isEmpty { parts.append("프로젝트 \(row.projectNames.joined(separator: ", "))") }
-        if let due = row.dueLabel { parts.append("\(row.isOverdue ? "마감 지남" : "마감") \(due)") }
+        if let due = row.dueLabel { parts.append(due) }
         if row.isInThisWeekPlan { parts.append(row.planScopeSummary ?? "이번 주 계획") }
         return parts.joined(separator: ", ")
     }
