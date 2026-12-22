@@ -68,7 +68,7 @@ import WorkLogCore
                 content.title = reminder.title
                 let daysLeft = environment.calendar.daysBetween(reminder.reminderDate, reminder.dueOn)
                 content.body = daysLeft == 0 ? "오늘 마감인 업무입니다."
-                    : "마감까지 \(daysLeft)일 · \(reminder.dueOn.iso)"
+                    : "마감까지 \(daysLeft)일 · \(KoreanDateLabel.monthDayWeekday(reminder.dueOn, calendar: environment.calendar, includeYear: true))"
                 content.sound = .default
                 content.userInfo = ["taskID": reminder.taskID]
                 var components = environment.calendar.calendar.dateComponents(
