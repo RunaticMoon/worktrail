@@ -110,7 +110,7 @@ struct SourceActivityPresentation {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     headerInfo
-                    Spacer(minLength: 8)
+                        .frame(minWidth: 260, maxWidth: .infinity, alignment: .leading)
                     closeButton.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 8) {
