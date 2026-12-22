@@ -19,6 +19,7 @@ import WorkLogCore
             Text("프로젝트 추가").font(.title2.weight(.semibold))
             Text("프로젝트를 만들고 메모와 업무를 연결해 보세요.")
                 .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 Text("프로젝트 이름").font(.headline)
                 TextField("프로젝트 이름", text: $name, prompt: Text("예: 서비스 개편"))
@@ -41,15 +42,18 @@ import WorkLogCore
             }
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("취소") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .worklogHelp("프로젝트 추가 취소", keys: "Esc")
                 Button("추가", action: create)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
+                    .worklogHelp("새 프로젝트 추가", keys: "Return")
                     .disabled(trimmedName.isEmpty || isCreating)
             }
         }
         .padding(24)
-        .frame(width: 380)
+        .frame(minWidth: 360, idealWidth: 400, maxWidth: 480)
         .buttonStyle(.bordered)
         .onAppear { nameFocused = true }
     }

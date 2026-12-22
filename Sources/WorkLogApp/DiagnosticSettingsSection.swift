@@ -6,6 +6,7 @@ import WorkLogCore
 
 @MainActor
 struct DiagnosticSettingsSection: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var status: DiagnosticLogStatus?
     @State private var message: String?
     @State private var busy = false
@@ -20,7 +21,15 @@ struct DiagnosticSettingsSection: View {
                 LabeledContent("저장된 이벤트", value: "\(status.eventCount)개")
                 LabeledContent("사용 용량", value: ByteCountFormatter.string(fromByteCount: Int64(status.byteCount), countStyle: .file))
                 if !status.storageAvailable {
-                    Label("진단 로그를 저장하지 못하고 있습니다. 저장 공간과 폴더 권한을 확인하세요.", systemImage: "exclamationmark.triangle")
+                    Label {
+                        Text("진단 로그를 저장하지 못하고 있습니다. 저장 공간과 폴더 권한을 확인하세요.")
+                            .foregroundStyle(WorkLogTheme.text)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color)
+                            .accessibilityHidden(true)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 if status.droppedEventCount > 0 {
                     Text("저장하지 못한 이벤트: \(status.droppedEventCount)개").foregroundStyle(.secondary)
@@ -30,20 +39,24 @@ struct DiagnosticSettingsSection: View {
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Text("메모·회의 내용·음성·Secret·토큰·계정·파일 경로는 포함하지 않습니다. 리포트에는 앱·macOS 버전과 이벤트 시각이 포함되며 자동 전송하지 않습니다.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("진단 리포트 저장…", action: exportReport)
-                .accessibilityIdentifier("diagnostics.export")
-                .focusable().worklogKeyboardActivation(exportReport)
-                .disabled(busy)
-                Button("로그 삭제", role: .destructive) { confirmsDelete = true }
-                    .focusable().worklogKeyboardActivation { confirmsDelete = true }
-                    .disabled(busy)
-                    .accessibilityIdentifier("diagnostics.delete")
-                if busy { ProgressView().controlSize(.small) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { actionControls }
+                VStack(alignment: .leading, spacing: 8) { actionControls }
             }
-            if let message { Text(message).font(.callout).accessibilityIdentifier("diagnostics.feedback") }
+            if busy {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("진단 로그 처리 중")
+            }
+            if let message {
+                Text(message)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("diagnostics.feedback")
+            }
             Text("문제 재현 순서와 발생 시각을 리포트 파일과 함께 전달하세요. 내보낸 파일은 사용자가 직접 관리합니다.")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .task { status = await AppDiagnostics.shared.status() }
         .confirmationDialog("저장된 진단 로그를 삭제할까요?", isPresented: $confirmsDelete) {
@@ -60,6 +73,19 @@ struct DiagnosticSettingsSection: View {
         } message: {
             Text("앱의 기록과 회의 원본은 유지됩니다. 이후 발생하는 진단 이벤트는 다시 기록합니다.")
         }
+    }
+
+    @ViewBuilder private var actionControls: some View {
+        Button("진단 리포트 저장…", action: exportReport)
+            .accessibilityIdentifier("diagnostics.export")
+            .focusable().worklogKeyboardActivation(exportReport)
+            .worklogHelp("진단 리포트를 JSON 파일로 저장")
+            .disabled(busy)
+        Button("로그 삭제", role: .destructive) { confirmsDelete = true }
+            .focusable().worklogKeyboardActivation { confirmsDelete = true }
+            .disabled(busy)
+            .accessibilityIdentifier("diagnostics.delete")
+            .worklogHelp("저장된 진단 로그 전체 삭제")
     }
 
     private func exportReport() {
