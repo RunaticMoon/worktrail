@@ -70,6 +70,101 @@ final class ReportsUXTests: XCTestCase {
         XCTAssertEqual(try versionCount(env, reportId: reportId), 1)
     }
 
+    /// 빈 주에 먼저 열어 둔 초안이 이후 기록·확정 계획을 반영하지 못하고 빈 채로 남던 문제.
+    @MainActor func testReentryRefreshesUntouchedDraftWithNewRecordsAndPlan() async throws {
+        let provider = MockAIProvider()
+        let env = try environment(provider: provider)
+        let model = ReportsModel(environment: env)
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertTrue(model.content.isEmpty)
+        let reportId = try XCTUnwrap(model.report?.id)
+
+        let task = try env.tasks.createTask(title: "늦게 입력한 업무", initialStatus: .inProgress, workDate: prior)
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(model.content, "기타\n진행 늦게 입력한 업무")
+        XCTAssertFalse(model.isStale)
+        XCTAssertEqual(model.statusMessage, "바뀐 기록·계획을 반영해 초안 v2로 갱신했습니다")
+
+        let item = try env.plans.addItem(weekStart: monday, taskId: task.id, scopeType: .wholeTask,
+                                         scopeId: nil, label: nil)
+        _ = try env.plans.confirm(weekStart: monday, itemIds: [item.id])
+        await model.refreshUntouchedDraft()
+        XCTAssertEqual(model.content, "기타\n진행 늦게 입력한 업무\n예정 늦게 입력한 업무")
+
+        await model.refreshUntouchedDraft()
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(try versionCount(env, reportId: reportId), 3, "원본이 같으면 버전을 늘리지 않는다")
+        XCTAssertEqual(provider.runCount, 0)
+    }
+
+    @MainActor func testReentryKeepsEditedConfirmedAndUnsavedContent() async throws {
+        let env = try environment()
+        let model = ReportsModel(environment: env)
+        await model.ensureDraftForCurrentPeriod()
+        let reportId = try XCTUnwrap(model.report?.id)
+        model.content = "저장 전 본문"
+        _ = try env.tasks.createTask(title: "새 업무", initialStatus: .inProgress, workDate: prior)
+        await model.refreshUntouchedDraft()
+        XCTAssertEqual(model.content, "저장 전 본문")
+
+        model.saveEdits()
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(model.content, "저장 전 본문")
+        XCTAssertTrue(model.isStale)
+        model.confirm()
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(model.version?.state, .confirmed)
+        XCTAssertEqual(try versionCount(env, reportId: reportId), 1)
+    }
+
+    @MainActor func testReentryKeepsAIDraftAndMarksItStale() async throws {
+        let env = try environment()
+        let task = try env.tasks.createTask(title: "업무", initialStatus: .inProgress, workDate: prior)
+        let facts = try env.factsBuilder.submissionFacts(reportDate: monday, knownAt: env.options.clock.now())
+        let report = try env.reportStore.ensureReport(family: .submission, periodType: .weekly, periodKey: monday.iso,
+                                                      range: facts.range, planRange: facts.planRange)
+        _ = try env.reportStore.saveGenerated(reportId: report.id, facts: facts,
+            draft: GeneratedDraft(content: "AI가 쓴 본문", generator: "codex"), mode: .automatic)
+        _ = try env.tasks.addActivity(taskId: task.id, body: "추가 기록", workDate: prior)
+
+        let model = ReportsModel(environment: env)
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(model.content, "AI가 쓴 본문")
+        XCTAssertTrue(model.isStale)
+        XCTAssertEqual(try versionCount(env, reportId: report.id), 1)
+    }
+
+    /// 리포트 행만 저장되고 생성이 중단된 주도 다음 진입에서 초안을 만든다.
+    @MainActor func testEnsureDraftRecoversReportWithoutVersion() async throws {
+        let env = try environment()
+        _ = try env.tasks.createTask(title: "복구 대상", initialStatus: .inProgress, workDate: prior)
+        let weeks = env.periods.submissionWeek(reportDate: monday)
+        let report = try env.reportStore.ensureReport(family: .submission, periodType: .weekly, periodKey: monday.iso,
+                                                      range: weeks.previous, planRange: weeks.plan)
+        let model = ReportsModel(environment: env)
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(model.report?.id, report.id)
+        XCTAssertEqual(model.content, "기타\n진행 복구 대상")
+    }
+
+    /// 다른 주의 특정 버전을 열 때 현재 주 초안을 만들거나 요청을 잃지 않는다.
+    @MainActor func testExactVersionRequestNeverGenerates() async throws {
+        let env = try environment()
+        let lastWeek = WorkDate("2026-09-28")!
+        let result = try await env.reports.generateSubmission(reportDate: lastWeek, mode: .userRequested, useAI: false)
+        guard case .created(let saved) = result.outcome else { return XCTFail("초안이 없습니다") }
+        _ = try env.tasks.createTask(title: "그 뒤 기록", initialStatus: .inProgress, workDate: WorkDate("2026-09-22")!)
+
+        let model = ReportsModel(environment: env)
+        model.requestVersionSelection(saved.id)
+        await model.ensureDraftForCurrentPeriod()
+        XCTAssertEqual(model.version?.id, saved.id)
+        XCTAssertEqual(model.reportDate, lastWeek)
+        XCTAssertTrue(model.isStale)
+        XCTAssertEqual(try env.repo.reports(family: .submission).count, 1)
+        XCTAssertEqual(try versionCount(env, reportId: result.report.id), 1)
+    }
+
     // MARK: - 2. 재생성 보호와 비교·적용/닫기
 
     @MainActor func testRegenerationKeepsEditedDisplayAndDefersNewVersion() async throws {

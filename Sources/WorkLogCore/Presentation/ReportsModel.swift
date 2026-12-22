@@ -299,23 +299,46 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
     public func generate() async {
         await runGeneration(useAI: useAI && isAIAvailable, mode: .userRequested)
     }
-    /// 주간보고 화면 진입 시: 그 주 리포트가 없으면 AI 없이 결정적 초안을 즉시 준비한다.
+    /// 주간보고 화면 진입 시: 그 주 본문이 없으면 AI 없이 결정적 초안을 즉시 준비한다.
     /// 성과자료(.performance)는 자동 생성하지 않는다(명시 실행 유지).
-    /// 이미 리포트가 있으면 새로 만들지 않고 기존 선택 로직만 수행한다.
+    /// 이미 본문이 있으면 기존 선택을 수행하고, 손대지 않은 기록 기반 초안만 최신 기록으로 갱신한다.
+    /// 특정 버전 열기 요청이 있으면 그 버전만 보여주고 아무것도 생성하지 않는다.
     public func ensureDraftForCurrentPeriod() async {
         guard family == .submission, !isGenerating, !hasChanges else { return }
         reportDate = environment.periods.weekStart(containing: reportDate)
-        let existing: Report?
+        if pendingVersionId != nil { loadSelection(); return }
+        // 리포트 행은 본문보다 먼저 저장되므로, 생성이 중단되면 본문 없는 리포트가 남을 수 있다.
+        let hasBody: Bool
         do {
-            existing = try environment.repo.report(family: .submission, periodType: .weekly,
-                                                   periodKey: reportDate.iso)
+            let existing = try environment.repo.report(family: .submission, periodType: .weekly,
+                                                       periodKey: reportDate.iso)
+            hasBody = try existing.map { try environment.reportStore.bundle(reportId: $0.id).latest != nil } ?? false
         } catch {
             errorMessage = "리포트 목록을 불러오지 못했습니다. 다시 불러오세요."
             return
         }
-        if existing != nil { loadSelection(); return }
+        if hasBody {
+            loadSelection()
+            await refreshUntouchedDraft()
+            return
+        }
         // mode .automatic: 같은 원본이면 새 버전을 만들지 않아 화면을 다시 열어도 초안이 중복되지 않는다.
         await runGeneration(useAI: false, mode: .automatic)
+    }
+    /// 기록·확정 계획이 바뀌었으면 손대지 않은 기록 기반 초안을 AI 없이 새 버전으로 갱신한다.
+    /// 수정본·확정본·AI 초안·이전 버전과 저장 전 편집·포함 선택은 바꾸지 않고 변경 여부만 다시 검사한다.
+    public func refreshUntouchedDraft() async {
+        guard version != nil else { return }
+        guard !isGenerating else { needsStaleRecheck = true; return }
+        checkStale()
+        guard isStale, errorMessage == nil, family == .submission, !hasChanges, pendingRegeneration == nil,
+              report?.periodKey == reportDate.iso, let version, version.id == versions.last?.id,
+              version.state == .draft, version.generator == "deterministic",
+              includedSubmissionIds == Set(submissionDraft?.groups.flatMap(\.items).map(\.itemId) ?? []) else { return }
+        await runGeneration(useAI: false, mode: .automatic)
+        if errorMessage == nil, let refreshed = self.version, refreshed.id != version.id {
+            statusMessage = "바뀐 기록·계획을 반영해 초안 v\(refreshed.version)로 갱신했습니다"
+        }
     }
     /// 대기 중인 새 초안을 화면에 적용한다. 새 버전은 이력에 이미 저장되어 있다.
     public func applyPendingRegeneration() {
