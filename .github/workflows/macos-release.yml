@@ -36,7 +36,7 @@ jobs:
   build:
     if: github.repository == 'RunaticMoon/worktrail' && github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 80
+    timeout-minutes: 120
     outputs:
       artifact-id: ${{ steps.artifact.outputs.artifact-id }}
     env:
@@ -115,7 +115,7 @@ jobs:
           WORKLOG_DEVELOPER_ID_P12: ${{ secrets.WORKLOG_DEVELOPER_ID_P12 }}
         run: python3 distribution/code_signing.py sign-dmg "release/WorkLog-${BUILD_VERSION}-arm64.dmg"
       - name: Notarize DMG and staple the ticket
-        timeout-minutes: 40
+        timeout-minutes: 80
         env:
           WORKLOG_NOTARY_KEY_P8: ${{ secrets.WORKLOG_NOTARY_KEY_P8 }}
           WORKLOG_NOTARY_KEY_ID: ${{ secrets.WORKLOG_NOTARY_KEY_ID }}

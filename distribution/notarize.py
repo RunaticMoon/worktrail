@@ -18,7 +18,7 @@ KEY = 'WORKLOG_NOTARY_KEY_P8'
 KEY_ID = 'WORKLOG_NOTARY_KEY_ID'
 ISSUER_ID = 'WORKLOG_NOTARY_ISSUER_ID'
 STAPLE_ATTEMPTS = 5
-WAIT = '30m'
+WAIT = '60m'
 
 
 def run(*args, timeout):
@@ -77,7 +77,7 @@ def submit(dmg):
             raise RuntimeError('The notary service did not accept the submission')
         print('Notary submission: ' + submission_id, flush=True)
         run('/usr/bin/xcrun', 'notarytool', 'wait', submission_id, *authentication,
-            '--timeout', WAIT, timeout=35 * 60)
+            '--timeout', WAIT, timeout=65 * 60)
         status = notarytool('info', submission_id, authentication, 120).get('status')
         print('Notary status: ' + str(status))
         if status == 'In Progress':

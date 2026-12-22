@@ -70,7 +70,7 @@ class NotarizeTests(unittest.TestCase):
                 self.assertIn('error: WorkLog.app/Contents/MacOS/WorkLog: not signed', self.output)
 
     def test_unfinished_submission_is_reported_with_its_id_and_not_as_a_rejection(self):
-        with self.assertRaisesRegex(RuntimeError, 'still processing submission fake-id after 30m'):
+        with self.assertRaisesRegex(RuntimeError, 'still processing submission fake-id after 60m'):
             self.submit('In Progress')
         self.assertNotIn('log', [args[2] for args in self.calls])
 
