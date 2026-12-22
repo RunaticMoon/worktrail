@@ -24,7 +24,7 @@ ENVIRONMENT = {
 
 
 class NotarizeTests(unittest.TestCase):
-    def submit(self, stdout, returncode=0, log=b'{"issues": null}'):
+    def submit(self, status='Accepted', submitted=b'{"id": "fake-id"}', returncode=0, log=b'{"issues": null}'):
         """Return everything printed; self.calls keeps the notarytool invocations."""
         self.calls, self.key_file = [], None
         printed = io.StringIO()
@@ -38,7 +38,12 @@ class NotarizeTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(self.key_file.stat().st_mode), 0o600)
             if args[2] == 'log':
                 return subprocess.CompletedProcess(args, 0, log, b'')
-            return subprocess.CompletedProcess(args, returncode, stdout, b'')
+            if args[2] == 'submit':
+                return subprocess.CompletedProcess(args, returncode, submitted, b'')
+            if args[2] == 'wait':
+                # A timed out wait fails without a usable response.
+                return subprocess.CompletedProcess(args, 0 if status == 'Accepted' else 1, b'', b'')
+            return subprocess.CompletedProcess(args, 0, json.dumps({'status': status}).encode(), b'')
 
         with mock.patch.dict(os.environ, ENVIRONMENT), mock.patch.object(notarize.subprocess, 'run', side_effect=run):
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
@@ -50,26 +55,33 @@ class NotarizeTests(unittest.TestCase):
                     self.assertFalse(self.key_file.parent.exists())
 
     def test_accepted_submission_waits_and_removes_the_key(self):
-        self.submit(json.dumps({'id': 'fake-id', 'status': 'Accepted'}).encode())
-        self.assertEqual(len(self.calls), 1)
-        self.assertEqual(self.calls[0][1:4], ('notarytool', 'submit', 'fake.dmg'))
-        self.assertIn('--wait', self.calls[0])
+        self.submit()
+        self.assertEqual([args[2:4] for args in self.calls],
+                         [('submit', 'fake.dmg'), ('wait', 'fake-id'), ('info', 'fake-id')])
+        self.assertIn('--timeout', self.calls[1])
 
-    def test_rejected_or_unfinished_submission_fails_and_lists_apple_reasons(self):
+    def test_rejected_submission_fails_and_lists_apple_reasons(self):
         log = json.dumps({'issues': [{'severity': 'error', 'path': 'WorkLog.app/Contents/MacOS/WorkLog',
                                       'message': 'not signed'}]}).encode()
-        for status, returncode in (('Invalid', 0), ('Rejected', 0), ('In Progress', 0), ('Accepted', 1)):
-            with self.subTest(status=status, returncode=returncode):
+        for status in ('Invalid', 'Rejected', None):
+            with self.subTest(status=status):
                 with self.assertRaisesRegex(RuntimeError, 'not accepted'):
-                    self.submit(json.dumps({'id': 'fake-id', 'status': status}).encode(), returncode, log)
+                    self.submit(status, log=log)
                 self.assertIn('error: WorkLog.app/Contents/MacOS/WorkLog: not signed', self.output)
 
-    def test_unreadable_response_fails_without_echoing_it(self):
-        for response in (b'', b'fake diagnostics', b'[]', b'{"status": "Accepted"}'):
-            with self.subTest(response=response):
+    def test_unfinished_submission_is_reported_with_its_id_and_not_as_a_rejection(self):
+        with self.assertRaisesRegex(RuntimeError, 'still processing submission fake-id after 60m'):
+            self.submit('In Progress')
+        self.assertNotIn('log', [args[2] for args in self.calls])
+
+    def test_unreadable_or_failed_upload_stops_without_echoing_it(self):
+        for submitted, returncode in ((b'', 0), (b'fake diagnostics', 0), (b'[]', 0), (b'{}', 0),
+                                      (b'{"id": "fake-id"}', 1)):
+            with self.subTest(submitted=submitted, returncode=returncode):
                 with self.assertRaisesRegex(RuntimeError, 'did not accept the submission'):
-                    self.submit(response)
+                    self.submit(submitted=submitted, returncode=returncode)
                 self.assertEqual(self.output, '')
+                self.assertEqual(len(self.calls), 1)
 
     def test_missing_or_malformed_credentials_stop_before_any_command(self):
         for name in ENVIRONMENT:
