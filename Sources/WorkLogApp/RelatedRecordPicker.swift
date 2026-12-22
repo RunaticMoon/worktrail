@@ -59,6 +59,7 @@ struct RelatedRecordPicker: View {
             }
             .fixedSize()
             .focused($focus, equals: .add)
+            .worklogHelp("관련된 메모·업무·회의록을 연결")
             .accessibilityHint("기록을 검색하여 여러 개 선택합니다")
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 pickerContent
@@ -116,6 +117,7 @@ struct RelatedRecordPicker: View {
                 Text("관련 기록").font(.headline)
                 Spacer()
                 Button("완료") { close() }
+                    .worklogHelp("관련 기록 선택 닫기", keys: "Esc")
             }
             Text("수동 관련 연결이며, 보고서 근거나 메모·업무 연결을 승인하지 않습니다.")
                 .font(.caption)
@@ -132,6 +134,8 @@ struct RelatedRecordPicker: View {
             Text("↑↓ 이동 · Return 선택/해제 · Esc 닫기")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("단축키 안내: 위아래 화살표 이동, Return 선택 또는 해제, Esc 닫기")
         }
         .padding(12)
         .frame(width: 360)
