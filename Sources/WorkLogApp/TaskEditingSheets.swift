@@ -36,6 +36,7 @@ import WorkLogCore
             if let error = model.errorMessage { InlineNotice(message: error) }
             HStack {
                 Button("취소") { if !taskEditorHasMarkedText { dismiss() } }.keyboardShortcut(.cancelAction)
+                    .worklogHelp("변경하지 않고 닫기", keys: "Esc")
                 Spacer()
                 Button("업무 정보 저장") {
                     guard !taskEditorHasMarkedText else { return }
@@ -44,6 +45,7 @@ import WorkLogCore
                 }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
                     .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("task-properties-save")
+                    .worklogHelp("업무 정보 저장", keys: "⌘Return")
             }
         }.padding(20).frame(minWidth: 480, idealWidth: 560, minHeight: 460)
             .interactiveDismissDisabled()
@@ -72,6 +74,7 @@ import WorkLogCore
             TextField("내용", text: $text, axis: .vertical).lineLimit(1...5)
                 .focused($textFocused).accessibilityIdentifier("checklist-edit-text")
             Text(projectIds.isEmpty ? "공통 항목" : "선택한 프로젝트에 해당하는 항목").foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(model.detail?.projects.map(\.project) ?? []) { project in
                 Toggle(project.name, isOn: Binding(get: { projectIds.contains(project.id) }, set: {
                     if $0 { projectIds.insert(project.id) } else { projectIds.remove(project.id) }
@@ -81,12 +84,14 @@ import WorkLogCore
             if let error = model.errorMessage { InlineNotice(message: error) }
             HStack {
                 Button("취소") { if !taskEditorHasMarkedText { dismiss() } }.keyboardShortcut(.cancelAction)
+                    .worklogHelp("변경하지 않고 닫기", keys: "Esc")
                 Spacer()
                 Button("체크리스트 저장") {
                     guard !taskEditorHasMarkedText else { return }
                     if model.editChecklist(itemId: item.id, text: text, projectIds: Array(projectIds)) { dismiss() }
                 }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .worklogHelp("체크리스트 항목 저장", keys: "⌘Return")
             }
         }.padding(20).frame(minWidth: 440, idealWidth: 520)
             .interactiveDismissDisabled().onAppear { textFocused = true }
@@ -120,7 +125,7 @@ import WorkLogCore
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("상태 이력 정정").font(.title2)
-            Text("원래 기록: \(event.effectiveDate.iso) · \(model.eventScopeLabel(event)) · \(event.kind.editingLabel)")
+            Text("원래 기록: \(KoreanDateLabel.monthDayWeekday(event.effectiveDate, calendar: model.workCalendar, includeYear: true)) · \(model.eventScopeLabel(event)) · \(event.kind.editingLabel)").fixedSize(horizontal: false, vertical: true)
             WorkDatePicker(title: "실제 업무일", value: $date, calendar: model.workCalendar)
                 .accessibilityIdentifier("status-correction-date")
             Picker("정정할 상태 변경", selection: $kind) {
@@ -137,21 +142,26 @@ import WorkLogCore
             if conflicts.isEmpty { Label("후속 이력과 충돌 없음", systemImage: "checkmark.circle") }
             else {
                 ScrollView {
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text("후속 상태 변경과 충돌하여 저장할 수 없습니다.").font(.headline)
-                        ForEach(Array(conflicts.enumerated()), id: \.offset) { _, conflict in Text(conflict) }
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(Array(conflicts.enumerated()), id: \.offset) { _, conflict in
+                            Text(conflict).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }.frame(maxHeight: 160).accessibilityIdentifier("status-correction-conflicts")
             }
             if let error = model.errorMessage { InlineNotice(message: error) }
             HStack {
                 Button("취소") { if !taskEditorHasMarkedText { dismiss() } }.keyboardShortcut(.cancelAction)
+                    .worklogHelp("정정하지 않고 닫기", keys: "Esc")
                 Spacer()
                 Button("이력 정정 저장") {
                     guard !taskEditorHasMarkedText else { return }
                     if model.correctEvent(event, date: date, kind: kind, createdStatus: createdStatus, note: note) { dismiss() }
                 }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
                     .disabled(!conflicts.isEmpty).accessibilityIdentifier("status-correction-save")
+                    .worklogHelp("상태 이력 정정 저장", keys: "⌘Return")
             }
         }.padding(20).frame(minWidth: 500, idealWidth: 580).interactiveDismissDisabled()
     }
