@@ -53,6 +53,7 @@ struct PromptEditorView: View {
                             Text("일일 (Daily)").tag(TemplatePurpose.performanceDaily)
                             Text("주·월·분기·연간 (Periodic)").tag(TemplatePurpose.performancePeriodic)
                         }.pickerStyle(.segmented)
+                        .accessibilityLabel("성과자료 프롬프트 편집 대상")
                     }
                     if let note = PromptCatalog.usageNote(for: job) {
                         Text(note).foregroundStyle(.secondary)
@@ -95,20 +96,19 @@ struct PromptEditorView: View {
                 }
             }.formStyle(.grouped)
             Divider()
-            HStack(spacing: 12) {
-                Button("기본값으로 복원") { pendingAction = .restore }
-                    .disabled(prompts.activeVersionNumber == nil || (prompts.isBuiltInActive && !prompts.hasChanges))
-                    .worklogHelp("기본 프롬프트를 새 버전으로 저장 · 이전 버전 보존")
-                Button("변경 취소") { prompts.discardChanges() }.disabled(!prompts.hasChanges)
-                    .worklogHelp("저장하지 않은 프롬프트 변경 되돌리기")
-                Spacer(minLength: 8)
-                Button("닫기") { requestClose() }.keyboardShortcut(.cancelAction)
-                    .worklogHelp("양식·프롬프트 편집 닫기", keys: "Esc")
-                Button { retryAction = .save; prompts.save() } label: { ShortcutLabel(title: "저장", keys: "⌘S") }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut("s", modifiers: .command)
-                    .worklogHelp("프롬프트를 새 버전으로 저장 · 바로 적용", keys: "⌘S")
-                    .disabled(prompts.activeVersionNumber == nil || !prompts.hasChanges)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    secondaryFooterButtons.fixedSize()
+                    Spacer(minLength: 8)
+                    primaryFooterButtons.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { secondaryFooterButtons }
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        primaryFooterButtons
+                    }
+                }
             }.padding(12)
         }
         .frame(minWidth: 560, idealWidth: 720, maxWidth: 900,
@@ -139,6 +139,24 @@ struct PromptEditorView: View {
             } message: {
                 Text(alertMessage)
             }
+    }
+
+    @ViewBuilder private var secondaryFooterButtons: some View {
+        Button("기본값으로 복원") { pendingAction = .restore }
+            .disabled(prompts.activeVersionNumber == nil || (prompts.isBuiltInActive && !prompts.hasChanges))
+            .worklogHelp("기본 프롬프트를 새 버전으로 저장 · 이전 버전 보존")
+        Button("변경 취소") { prompts.discardChanges() }.disabled(!prompts.hasChanges)
+            .worklogHelp("저장하지 않은 프롬프트 변경 되돌리기")
+    }
+
+    @ViewBuilder private var primaryFooterButtons: some View {
+        Button("닫기") { requestClose() }.keyboardShortcut(.cancelAction)
+            .worklogHelp("양식·프롬프트 편집 닫기", keys: "Esc")
+        Button { retryAction = .save; prompts.save() } label: { ShortcutLabel(title: "저장", keys: "⌘S") }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut("s", modifiers: .command)
+            .worklogHelp("프롬프트를 새 버전으로 저장 · 바로 적용", keys: "⌘S")
+            .disabled(prompts.activeVersionNumber == nil || !prompts.hasChanges)
     }
 
     @ViewBuilder private var versionSummary: some View {
