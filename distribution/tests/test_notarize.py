@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -92,6 +93,24 @@ class NotarizeTests(unittest.TestCase):
                             with self.assertRaisesRegex(RuntimeError, 'missing or invalid'):
                                 notarize.submit('fake.dmg')
                         run.assert_not_called()
+
+    def test_owner_mac_reads_private_files_and_github_never_does(self):
+        with tempfile.TemporaryDirectory() as directory:
+            key, settings = Path(directory) / 'notary.p8', Path(directory) / 'notary.json'
+            key.write_text(ENVIRONMENT[notarize.KEY])
+            settings.write_text(json.dumps({'key': str(key), 'key_id': ENVIRONMENT[notarize.KEY_ID],
+                                            'issuer_id': ENVIRONMENT[notarize.ISSUER_ID]}))
+            settings.chmod(0o600)
+            local = {'WORKLOG_RELEASE_CREDENTIALS': directory, 'GITHUB_ACTIONS': ''}
+            with mock.patch.dict(os.environ, local):
+                self.assertEqual(notarize.credentials(), (
+                    ENVIRONMENT[notarize.KEY].strip(), ENVIRONMENT[notarize.KEY_ID], ENVIRONMENT[notarize.ISSUER_ID]))
+                settings.write_text('{}')
+                with self.assertRaisesRegex(RuntimeError, 'notary.json is invalid'):
+                    notarize.credentials()
+            with mock.patch.dict(os.environ, {**local, 'GITHUB_ACTIONS': 'true'}):
+                with self.assertRaisesRegex(RuntimeError, 'missing or invalid'):
+                    notarize.credentials()
 
     def test_stapling_is_retried_a_bounded_number_of_times(self):
         for failures, succeeds in ((0, True), (2, True), (notarize.STAPLE_ATTEMPTS, False)):

@@ -11,6 +11,7 @@
 
 ## 규칙
 - 빌드: `swift build --build-tests`, 테스트: `swift test` 또는 `swift test --filter <TestClass>`. Swift 6.3 툴체인, Swift 5 언어 모드.
+- PR 머지 전 검사: 앱(`Sources/WorkLogApp`)·스크립트·배포 변경은 Mac에서 `scripts/check-macos.sh`를 통과시키고 결과를 PR에 적는다. GitHub PR CI는 Linux에서 Core와 배포 도구만 검사하므로 macOS 앱 빌드 오류를 잡지 못한다. 릴리즈는 사용자 승인 후 Mac에서 `scripts/release.sh`로 한다(`docs/RELEASE.md`).
 - 시간: `Date()` 직접 호출 금지 → `Clock` 주입. 업무일은 `WorkDate`, 기간은 `DateRange` [start, endExclusive), 시간대는 `WorkCalendar`(기본 Asia/Seoul).
 - ID: `IDGenerator` 주입. 테스트는 `SequentialIDGenerator`.
 - SQL: 항상 `?` 바인딩. 문자열 결합으로 값 넣기 금지. 스키마는 `Storage/WorkSchema.swift`, `Secret/VaultSchema.swift`가 원본이며 바꾸려면 새 Migration 버전을 추가한다(기존 버전 SQL 수정 금지).

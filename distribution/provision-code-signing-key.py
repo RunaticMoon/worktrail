@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Register the team's Developer ID Application identity for GitHub Actions.
+"""Register the team's Developer ID Application identity for the fallback GitHub workflow.
+
+Local releases (scripts/release.sh) read the same files directly and do not need this.
 
 Requires an authenticated gh CLI and OpenSSL 3 or later. Apple only lets the
 Account Holder issue the certificate, so its files are inputs here:
@@ -16,14 +18,13 @@ encoding is what macOS `security import` supports.
 import argparse
 import base64
 import json
-import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from code_signing import DEVELOPER_ID, PKCS12_PASSWORD, SECRET_NAME, check_signer  # noqa: E402
+from code_signing import (DEVELOPER_ID, SECRET_NAME, certificate_pem, check_identity,  # noqa: E402
+                          package_identity, require_modern_openssl)
 
 REPOSITORY = 'RunaticMoon/worktrail'
 
@@ -37,44 +38,6 @@ def command(*args, input=None):
         # Neither tool diagnostics nor stdin may be included in an error.
         raise RuntimeError('Command failed: ' + args[0])
     return result.stdout
-
-
-def require_modern_openssl():
-    version = re.match(rb'OpenSSL (\d+)\.', command('openssl', 'version'))
-    if not version or int(version[1]) < 3:
-        raise RuntimeError('OpenSSL 3 or later is required to package the signing identity.')
-
-
-def certificate_pem(path):
-    # Apple serves DER; OpenSSL 3 detects either encoding.
-    return command('openssl', 'x509', '-outform', 'PEM', input=Path(path).read_bytes())
-
-
-def package_identity(private_key, certificate, intermediate=b''):
-    """Build the PKCS#12. The temporary file contains only public certificates."""
-    with tempfile.TemporaryDirectory(prefix='worklog-public-cert-') as directory:
-        public = Path(directory) / 'certificates.pem'
-        public.write_bytes(certificate + intermediate)
-        return command(
-            'openssl', 'pkcs12', '-export', '-inkey', '/dev/stdin', '-in', str(public),
-            '-passout', 'pass:' + PKCS12_PASSWORD,
-            '-certpbe', 'PBE-SHA1-3DES', '-keypbe', 'PBE-SHA1-3DES', '-macalg', 'sha1', input=private_key)
-
-
-def check_identity(private_key, certificate, intermediate, policy=DEVELOPER_ID):
-    check_signer(certificate, policy)
-    if (command('openssl', 'pkey', '-pubout', input=private_key)
-            != command('openssl', 'x509', '-pubkey', '-noout', input=certificate)):
-        raise RuntimeError('The certificate was not issued for this private key.')
-    with tempfile.TemporaryDirectory(prefix='worklog-public-cert-') as directory:
-        issuer = Path(directory) / 'intermediate.pem'
-        issuer.write_bytes(intermediate)
-        try:
-            # Also rejects expired certificates. Apple marks its own extensions critical.
-            command('openssl', 'verify', '-ignore_critical', '-partial_chain',
-                    '-trusted', str(issuer), input=certificate)
-        except RuntimeError:
-            raise RuntimeError('The certificate is expired or was not issued by the intermediate.') from None
 
 
 def secret_exists():

@@ -3,7 +3,9 @@
 
 Run after signing the DMG and BEFORE the release manifest and the Sparkle Ed25519
 signature: stapling changes the DMG bytes. The API key is only written to a
-private temporary directory for the duration of the submission.
+private temporary directory for the duration of the submission. The owner's Mac
+reads it from notary.json {"key": path, "key_id": ..., "issuer_id": ...} in the
+credentials directory; the fallback GitHub workflow passes environment secrets.
 """
 import json
 import os
@@ -13,6 +15,9 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from code_signing import credential, on_github  # noqa: E402
 
 KEY = 'WORKLOG_NOTARY_KEY_P8'
 KEY_ID = 'WORKLOG_NOTARY_KEY_ID'
@@ -28,9 +33,21 @@ def run(*args, timeout):
         raise RuntimeError('Notarization command timed out: ' + args[1]) from None
 
 
+def local_credentials():
+    try:
+        settings = json.loads(credential('notary.json').read_text())
+        return (Path(settings['key']).expanduser().read_text(), settings['key_id'], settings['issuer_id'])
+    except (ValueError, KeyError, TypeError, OSError):
+        raise RuntimeError('notary.json is invalid or its key cannot be read') from None
+
+
 def credentials():
-    # Remove them from the environment so that no subprocess inherits them.
-    key, key_id, issuer = (os.environ.pop(name, '').strip() for name in (KEY, KEY_ID, ISSUER_ID))
+    if on_github() or KEY in os.environ:
+        # Remove them from the environment so that no subprocess inherits them.
+        values = [os.environ.pop(name, '') for name in (KEY, KEY_ID, ISSUER_ID)]
+    else:
+        values = local_credentials()
+    key, key_id, issuer = (str(value).strip() for value in values)
     if (not key.startswith('-----BEGIN PRIVATE KEY-----') or not key.endswith('-----END PRIVATE KEY-----')
             or not re.fullmatch(r'[A-Z0-9]{10,}', key_id)
             or not re.fullmatch(r'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', issuer)):
