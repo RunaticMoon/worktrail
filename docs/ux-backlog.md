@@ -1,6 +1,6 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-22 09:11 KST (기준 커밋: `213c798`, v0.18.0 릴리즈 워크플로 실행 중 · Cycle 4 진행 중)
+최종 갱신: 2026-12-22 09:26 KST (기준 커밋: `213c798`, v0.18.0 릴리즈 워크플로 진행 중 · Cycle 4 통합 완료)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
 > 관찰·검증 환경 참고: 로컬 Mac에서 `WorkLogReviewCycle2.app --ui-test-fixture empty|many` 기동은 확인했으나, 비대화형 셸 세션의 macOS TCC 권한 제한으로 `screencapture` 이미지 캡처와 `AXSubrole`/`AXFrame` 트리 조회가 제한됩니다. 아래 항목의 UI 시각/렌더링·IME·VoiceOver 발화는 미검증으로 구분해 기록하며, macOS 26 SDK 컴파일(`swift build --build-tests`)·전체 단위 테스트(`swift test`)·macOS GitHub Actions CI 통과와 구분합니다.
@@ -119,7 +119,7 @@
 ### [중간] Cycle 4 대상 — 주제: 업무·프로젝트·검색·주간보고 서식 마감/날짜 한국어 통일·좁은 창 래핑·VoiceOver 정합성 (`improve/ux-cycle-4-task-project-search-ux`)
 
 #### UX-11 · `SubmissionReportRichView` 긴 그룹 제목 줄바꿈 및 항목 VoiceOver 보강(App)
-- **상태**: 대기 (Ticket 4-4, Wave 2)
+- **상태**: 완료 (Ticket 4-4 · Cycle 4 PR; 실기 렌더링 육안 점검은 미검증 유지)
 - **화면**: 주간보고 (`SubmissionReportRichView`)
 - **파일:줄**: `Sources/WorkLogApp/SubmissionReportRichView.swift:29-48`
 - **문제**: `.heading`에 `.fixedSize(horizontal: false, vertical: true)`가 누락되어 좁은 창에서 긴 한국어 그룹 제목이 잘릴 수 있고, `.item` 행의 VoiceOver 읽기 순서가 명시적 라벨로 고정되어 있지 않음. (실기 렌더링 육안 점검은 별도 미검증으로 유지)
@@ -128,7 +128,7 @@
 - **제안**: `.heading` 줄바꿈 보강 및 `.item` 명시적 `.accessibilityLabel("\(status.koreanLabel), \(displayText(text))")` 추가.
 
 #### UX-12 · `TaskListScreen` VoiceOver 마감 문구 중복 버그 수정 및 960pt 필터·하단 바 래핑(App)
-- **상태**: 진행 중 (Ticket 4-1)
+- **상태**: 완료 (Ticket 4-1 · Cycle 4 PR)
 - **화면**: 업무 목록 (`TaskListScreen`)
 - **파일:줄**: `Sources/WorkLogApp/TaskListScreen.swift:127-132`, `241-255`, `423`
 - **문제**: (1) `TaskListRow.dueLabel`에 이미 `"마감 지남 · ..."` / `"마감 ..."`이 포함되어 있는데 `rowLabel(_:)`가 접두사를 한 번 더 붙여 VoiceOver가 `"마감 지남 마감 지남 · ..."` / `"마감 마감 ..."`으로 중복 발화함. (2) `executionControls`와 하단 동작·단축키 바가 고정 `HStack`이라 960pt 창에서 눌리거나 잘릴 수 있음. (3) 단축키 힌트에 VoiceOver 라벨 누락.
@@ -137,7 +137,7 @@
 - **제안**: `rowLabel` 중복 접두사 제거, `executionControls`·하단 바 `ViewThatFits` 적용, 단축키 VoiceOver 라벨 추가.
 
 #### UX-13 · `TaskDetailScreen` 마감 지남 경고 표기·한국어 날짜 통일·단축키 VoiceOver(App)
-- **상태**: 진행 중 (Ticket 4-2)
+- **상태**: 완료 (Ticket 4-2 · Cycle 4 PR)
 - **화면**: 업무 상세 (`TaskDetailScreen`)
 - **파일:줄**: `Sources/WorkLogApp/TaskDetailScreen.swift:67`, `85`, `211`, `243`, `315-317`
 - **문제**: (1) `taskStatus`에서 마감일을 `"마감 2026-10-05"` 원시 ISO로 표시하며 미완료 마감 지남 경고(`마감 지남 · 날짜`, 경고 아이콘/대비 높이기)가 누락됨(`TaskListScreen`·`ProjectsScreen`·`DayScreen`과 불일치). (2) `asOfBanner`와 `completionConfirmation`도 원시 ISO 날짜를 노출함. (3) 안내/단축키 문구에 줄바꿈·VoiceOver 라벨 누락.
@@ -146,7 +146,7 @@
 - **제안**: `KoreanDateLabel` 한국어 날짜 통일, `taskStatus` 마감 지남 경고(대비 높이기 대응) 추가, 단축키 VoiceOver 라벨·줄바꿈 보강.
 
 #### UX-14 · `ProjectsScreen` VoiceOver 한국어 날짜 통일·좁은 폭 줄바꿈·회의 버튼 툴팁(App)
-- **상태**: 진행 중 (Ticket 4-3)
+- **상태**: 완료 (Ticket 4-3 · Cycle 4 PR)
 - **화면**: 프로젝트 (`ProjectsScreen`)
 - **파일:줄**: `Sources/WorkLogApp/ProjectsScreen.swift:43`, `119`, `264`, `446`, `462`
 - **문제**: (1) `taskRowLabel`이 VoiceOver에 `row.dueOn?.iso` 원시 ISO 날짜를 노출(화면 표시는 한국어 날짜). (2) 긴 프로젝트명·컴팩트 마감 문구·하단 단축키 안내에 줄바꿈(`.fixedSize(horizontal: false, vertical: true)`) 및 단축키 VoiceOver 라벨 누락. (3) `연결된 회의 N개` 버튼 툴팁 누락.
@@ -155,7 +155,7 @@
 - **제안**: `taskRowLabel` 한국어 날짜 통일, 줄바꿈·단축키 VoiceOver·회의 버튼 툴팁 보강.
 
 #### UX-15 · `SearchScreen` 좁은 창 상단 범위 바 `ViewThatFits` 래핑(App)
-- **상태**: 대기 (Ticket 4-4, Wave 2)
+- **상태**: 완료 (Ticket 4-4 · Cycle 4 PR)
 - **화면**: 검색 (`SearchScreen`)
 - **파일:줄**: `Sources/WorkLogApp/SearchScreen.swift:81-86`
 - **문제**: 상단 `HStack`에 5개 세그먼트 `scopePicker`(최대 600pt)와 `회의 (로컬)` 버튼이 고정 배치되어 960pt 창이나 `SearchPanel`에서 가로 압박 발생.
