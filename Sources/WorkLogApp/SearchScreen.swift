@@ -78,7 +78,7 @@ import WorkLogCore
         VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 8) {
-                    scopePicker
+                    scopePicker.fixedSize(horizontal: true, vertical: true)
                     meetingSearchButton.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 8) {
