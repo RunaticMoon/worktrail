@@ -178,7 +178,7 @@ final class ActivityImportTests: XCTestCase {
         let count = await transport.calls; XCTAssertEqual(count, 0)
     }
 
-    @MainActor func testAllCredentialsValidateBeforeAnyExistingTokenChanges() throws {
+    @MainActor func testAllCredentialsValidateBeforeAnyExistingTokenChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-validation-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let credentials = ImportTestCredentials()
@@ -249,7 +249,7 @@ final class ActivityImportTests: XCTestCase {
         "commits":[{"message":"변경 사항"}]}}]
     """
 
-    @MainActor func testSettingsWriteFailureRollsBackCredentialReplacement() throws {
+    @MainActor func testSettingsWriteFailureRollsBackCredentialReplacement() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-rollback-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let credentials = ImportTestCredentials()
@@ -408,7 +408,7 @@ final class ActivityImportTests: XCTestCase {
         XCTAssertEqual(try repo.db.queryV("SELECT * FROM activity_sync_state WHERE connection_key = ?", c.credentialAccount).count, 1)
     }
 
-    @MainActor func testRemoveTokenDeletesTheSavedKeyAndTheDraftKey() throws {
+    @MainActor func testRemoveTokenDeletesTheSavedKeyAndTheDraftKey() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-remove-token-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let saved = connection()
@@ -431,7 +431,7 @@ final class ActivityImportTests: XCTestCase {
         XCTAssertFalse(model.message?.isEmpty ?? true)
     }
 
-    @MainActor func testRemoveTokenKeepsSuccessWhenOnlyTheDraftKeyFails() throws {
+    @MainActor func testRemoveTokenKeepsSuccessWhenOnlyTheDraftKeyFails() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-remove-token-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let saved = connection()
@@ -456,7 +456,7 @@ final class ActivityImportTests: XCTestCase {
         XCTAssertEqual(model.message, "GitHub Enterprise 토큰을 삭제했습니다. 이전 주소의 토큰 항목 일부를 지우지 못했습니다.")
     }
 
-    @MainActor func testRemoveTokenKeepsTheTokenAndReportsFailureWhenTheSavedKeyFails() throws {
+    @MainActor func testRemoveTokenKeepsTheTokenAndReportsFailureWhenTheSavedKeyFails() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-remove-token-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let saved = connection()
@@ -475,7 +475,7 @@ final class ActivityImportTests: XCTestCase {
         XCTAssertEqual(model.message, "API 토큰을 삭제하지 못했습니다.")
     }
 
-    @MainActor func testLoadWarnsWhenAnEnabledConnectionCannotDeriveAnImportIdentity() throws {
+    @MainActor func testLoadWarnsWhenAnEnabledConnectionCannotDeriveAnImportIdentity() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-identity-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var invalid = connection(); invalid.baseURL = "http://git.example.test"

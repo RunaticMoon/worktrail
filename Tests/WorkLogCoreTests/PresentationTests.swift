@@ -68,7 +68,7 @@ final class PresentationTests: XCTestCase {
         day.move(days: -10); day.showToday(); XCTAssertEqual(day.selectedDate, today)
     }
 
-    @MainActor func testAutocompletePreservesTrailingProseAndChoosesLongestExistingName() throws {
+    @MainActor func testAutocompletePreservesTrailingProseAndChoosesLongestExistingName() async throws {
         let env = try environment()
         _ = try env.repo.createProject(name: "공통")
         let project = try env.repo.createProject(name: "공통 인프라")
@@ -85,7 +85,7 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(model.selectedTagIds, [tag.id])
     }
 
-    @MainActor func testAutocompleteUsesCaretInsideTextAndPreservesOtherLines() throws {
+    @MainActor func testAutocompleteUsesCaretInsideTextAndPreservesOtherLines() async throws {
         let env = try environment()
         let project = try env.repo.createProject(name: "공통 인프라")
         let model = CaptureModel(environment: env)
@@ -98,7 +98,7 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(model.selectionRange?.location, "🙂 메모 @공통 인프라".utf16.count)
     }
 
-    @MainActor func testAutocompleteOnlyOffersCreationWithoutExistingNamePrefix() throws {
+    @MainActor func testAutocompleteOnlyOffersCreationWithoutExistingNamePrefix() async throws {
         let env = try environment()
         _ = try env.repo.createProject(name: "공통 인프라")
         _ = try env.repo.findOrCreateTag(name: "회귀 검증")
@@ -116,7 +116,7 @@ final class PresentationTests: XCTestCase {
         }
     }
 
-    @MainActor func testNewNameAtCaretPreservesFollowingText() throws {
+    @MainActor func testNewNameAtCaretPreservesFollowingText() async throws {
         let model = CaptureModel(environment: try environment())
         model.text = "메모 @새 프로젝트 그리고 계속"
         model.selectionRange = NSRange(location: "메모 @새 프로젝트".utf16.count, length: 0)

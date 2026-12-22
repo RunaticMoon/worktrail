@@ -5,6 +5,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -17,6 +18,7 @@ spec = importlib.util.spec_from_file_location(
 )
 provision = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(provision)
+signing = sys.modules['code_signing']
 
 
 class SecretListTests(unittest.TestCase):
@@ -53,11 +55,11 @@ class CommandTests(unittest.TestCase):
 
     def test_openssl_version_gate(self):
         for version in (b'LibreSSL 3.3.6', b'OpenSSL 1.1.1w'):
-            with self.subTest(version=version), patch.object(provision, 'command', return_value=version):
+            with self.subTest(version=version), patch.object(signing, 'command', return_value=version):
                 with self.assertRaisesRegex(RuntimeError, 'OpenSSL 3 or later is required'):
                     provision.require_modern_openssl()
         for version in (b'OpenSSL 3.0.2 15 Mar 2022', b'OpenSSL 4.1.0 23 Oct 2026'):
-            with self.subTest(version=version), patch.object(provision, 'command', return_value=version):
+            with self.subTest(version=version), patch.object(signing, 'command', return_value=version):
                 provision.require_modern_openssl()
 
 
@@ -141,7 +143,7 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(args, ('gh', 'secret', 'set', 'WORKLOG_DEVELOPER_ID_P12', '--repo', provision.REPOSITORY))
         self.assertEqual(output, 'Developer ID signing secret registered: WORKLOG_DEVELOPER_ID_P12\n')
         pkcs12 = base64.b64decode(uploaded, validate=True)
-        unlock = ('pkcs12', '-passin', 'pass:' + provision.PKCS12_PASSWORD)
+        unlock = ('pkcs12', '-passin', 'pass:' + signing.PKCS12_PASSWORD)
         leaf = openssl(*unlock, '-clcerts', '-nokeys', input=pkcs12)
         self.assertEqual(openssl('x509', '-outform', 'DER', input=leaf), self.certificate.read_bytes())
         issuer = openssl(*unlock, '-cacerts', '-nokeys', input=pkcs12)

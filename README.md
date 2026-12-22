@@ -17,8 +17,10 @@
 | `Tests/WorkLogCoreTests` | XCTest | Linux |
 | `scripts/build-macos-app.sh`, `scripts/build-dmg.sh` | `.app` 번들과 `WorkLog-<VERSION>-arm64.dmg` 생성(로컬은 ad-hoc, 릴리즈는 Developer ID 서명·공증) | macOS CI에서 실행 |
 | `distribution/` | 릴리즈 버전·해시 검사(`release.py`), DMG 검증, Release 업로드 | `release.py`는 Linux 단위 테스트 |
-| `.github/workflows/macos.yml` | macOS 26 러너에서 전체 빌드·테스트·DMG 생성 검증 | PR·push마다 실행 |
-| `.github/workflows/macos-release.yml` | 수동 실행: 태그·버전 검사 후 DMG를 artifact/draft/공개 Release로 | 실제 릴리즈 실행 **미검증** |
+| `scripts/check-macos.sh`, `scripts/release.sh` | 이 Mac에서 전체 macOS 검사 / 서명·공증 릴리즈([배포 안내](docs/RELEASE.md)) | Mac에서 실행 |
+| `.github/workflows/checks.yml` | Linux 러너에서 Core·배포 도구 테스트 | PR·main push마다 자동 실행 |
+| `.github/workflows/macos.yml` | macOS 26 러너에서 전체 빌드·테스트·DMG 생성 검증 | 예비용 수동 실행 |
+| `.github/workflows/macos-release.yml` | 예비용 수동 실행: 태그·버전 검사 후 DMG를 artifact/draft/공개 Release로 | 실제 릴리즈 실행 **미검증** |
 
 데이터는 두 SQLite 파일로 분리한다: `work.sqlite`(일반 기록) / `vault.sqlite`(Secret 암호문만). 암호화 키는 macOS Keychain에만 있고 DB·백업에는 없다.
 

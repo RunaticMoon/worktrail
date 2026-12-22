@@ -214,7 +214,7 @@ final class AITaskProfileTests: XCTestCase {
         XCTAssertFalse(settings.hasChanges)
     }
 
-    @MainActor func testCorruptProfilesAreNotOverwrittenByUnrelatedSettingsSave() throws {
+    @MainActor func testCorruptProfilesAreNotOverwrittenByUnrelatedSettingsSave() async throws {
         let env = try environment()
         let url = env.options.paths.dataRoot.appendingPathComponent(AITaskProfileStore.fileName)
         let corrupt = Data("broken".utf8)
