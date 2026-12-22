@@ -31,6 +31,7 @@ import WorkLogCore
         switch line.kind {
         case .heading:
             Text(displayText(line.source)).font(.title3.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
         case .item(let status, let text):
@@ -41,7 +42,8 @@ import WorkLogCore
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(status.koreanLabel), \(displayText(text))")
         case .text:
             Text(displayText(line.source)).fixedSize(horizontal: false, vertical: true)
         case .blank:
