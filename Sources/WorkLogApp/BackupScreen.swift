@@ -11,6 +11,7 @@ struct BackupScreen: View {
     @State private var failedOperation: Operation = .load
     @FocusState private var createFocused: Bool
     @FocusState private var contentFocused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
     private enum Operation { case load, create, folder, verify(BackupInfo), restore(BackupInfo) }
 
     var body: some View {
@@ -26,8 +27,15 @@ struct BackupScreen: View {
                 Label(model.lastSuccessLabel, systemImage: "clock.arrow.circlepath")
                     .fixedSize(horizontal: false, vertical: true).accessibilityLabel(model.lastSuccessLabel)
                 if let at = model.status.lastFailureAt {
-                    Label("마지막 실패: \(timestamp(at))", systemImage: "exclamationmark.triangle")
-                        .accessibilityLabel("마지막 백업 실패: \(timestamp(at))")
+                    Label {
+                        Text("마지막 실패: \(timestamp(at))").foregroundStyle(WorkLogTheme.text)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color)
+                            .accessibilityHidden(true)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("마지막 백업 실패: \(timestamp(at))")
                 }
                 Text(BackupManifest.standardNote).font(.callout).foregroundStyle(WorkLogTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -82,8 +90,10 @@ struct BackupScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             Text(timestamp(backup.manifest.createdAt)).font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
             Text("\(BackupModel.reasonLabel(backup.manifest.reason)) · \(ByteCountFormatter.string(fromByteCount: BackupModel.size(backup), countStyle: .file))")
                 .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { restoreActions(backup) }
                 VStack(alignment: .leading, spacing: 8) { restoreActions(backup) }
@@ -169,7 +179,7 @@ struct BackupScreen: View {
         }
     }
     private func timestamp(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(date: .numeric, time: .standard, timeZone: calendar.timeZone))
+        date.formatted(Date.FormatStyle(date: .numeric, time: .standard, locale: Locale(identifier: "ko_KR"), calendar: calendar.calendar, timeZone: calendar.timeZone))
     }
 }
 
