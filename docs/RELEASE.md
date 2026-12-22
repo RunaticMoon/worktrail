@@ -52,7 +52,7 @@ gh secret set WORKLOG_NOTARY_ISSUER_ID --repo RunaticMoon/worktrail
 
 서명 step은 PKCS#12의 팀·종류를 먼저 대조한 뒤 전용 임시 keychain으로만 가져온다. [Apple DTS 설명](https://developer.apple.com/forums/thread/728073)에 따라 `--keychain`만으로는 인증서를 찾을 수 없으므로, 서명 중 사용자 keychain 검색 목록을 임시 keychain 하나로 제한한다. 이 변경은 일회용 GitHub-hosted macOS 러너에서만 허용하며, 성공/실패 후 기존 목록을 복원·대조하고 임시 keychain·파일을 삭제한다. 인증서 신뢰 설정은 바꾸지 않는다.
 
-순서는 앱 서명 → DMG 생성 → DMG 서명 → 공증·티켓 첨부(staple) → 검증 → manifest → Ed25519 서명이다. 티켓 첨부는 DMG 바이트를 바꾸므로 뒤의 두 단계보다 먼저 해야 한다. 공증이 거절되면 Apple이 알려준 파일과 이유를 로그에 남기고 실패한다. secret 누락·다른 팀·ad-hoc 서명·공증 누락은 모두 실패하며 약한 서명으로 대체하지 않는다.
+순서는 앱 서명 → DMG 생성 → DMG 서명 → 공증·티켓 첨부(staple) → 검증 → manifest → Ed25519 서명이다. 티켓 첨부는 DMG 바이트를 바꾸므로 뒤의 두 단계보다 먼저 해야 한다. 공증이 거절되면 Apple이 알려준 파일과 이유를 로그에 남기고 실패한다. Apple 처리가 30분을 넘으면 거절과 구분해 제출 ID를 남기고 실패한다. 새 팀의 첫 공증이나 Apple 장애 때는 몇 시간에서 며칠까지 걸릴 수 있으므로, [Apple 시스템 상태](https://developer.apple.com/system-status/)와 `xcrun notarytool info <제출 ID>`를 확인하고 처리가 끝난 뒤 다시 실행한다. 반복 제출로 빨라지지 않는다. secret 누락·다른 팀·ad-hoc 서명·공증 누락은 모두 실패하며 약한 서명으로 대체하지 않는다.
 
 예전 자체서명 secret `WORKLOG_CODESIGN_P12`는 더 이상 쓰지 않는다.
 

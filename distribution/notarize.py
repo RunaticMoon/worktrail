@@ -18,6 +18,7 @@ KEY = 'WORKLOG_NOTARY_KEY_P8'
 KEY_ID = 'WORKLOG_NOTARY_KEY_ID'
 ISSUER_ID = 'WORKLOG_NOTARY_ISSUER_ID'
 STAPLE_ATTEMPTS = 5
+WAIT = '30m'
 
 
 def run(*args, timeout):
@@ -35,6 +36,17 @@ def credentials():
             or not re.fullmatch(r'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', issuer)):
         raise RuntimeError('The notarization credentials are missing or invalid')
     return key, key_id, issuer
+
+
+def notarytool(action, target, authentication, timeout):
+    """Return the JSON response, or nothing; diagnostics are never echoed."""
+    result = run('/usr/bin/xcrun', 'notarytool', action, target, *authentication,
+                 '--output-format', 'json', timeout=timeout)
+    try:
+        response = json.loads(result.stdout)
+    except ValueError:
+        return {}
+    return response if result.returncode == 0 and isinstance(response, dict) else {}
 
 
 def print_issues(submission_id, authentication):
@@ -58,15 +70,20 @@ def submit(dmg):
             os.chmod(key_file, 0o600)
             stream.write(key + '\n')
         authentication = ('--key', str(key_file), '--key-id', key_id, '--issuer', issuer)
-        result = run('/usr/bin/xcrun', 'notarytool', 'submit', str(dmg), *authentication,
-                     '--wait', '--timeout', '30m', '--output-format', 'json', timeout=35 * 60)
-        try:
-            response = json.loads(result.stdout)
-            submission_id, status = response['id'], response.get('status')
-        except (ValueError, KeyError, TypeError):
-            raise RuntimeError('The notary service did not accept the submission') from None
-        print('Notary submission ' + submission_id + ': ' + str(status))
-        if result.returncode or status != 'Accepted':
+        # Print the ID before waiting: Apple keeps processing after a timeout, and the
+        # ID is the only way to look the submission up later.
+        submission_id = notarytool('submit', str(dmg), authentication, 10 * 60).get('id')
+        if not submission_id:
+            raise RuntimeError('The notary service did not accept the submission')
+        print('Notary submission: ' + submission_id, flush=True)
+        run('/usr/bin/xcrun', 'notarytool', 'wait', submission_id, *authentication,
+            '--timeout', WAIT, timeout=35 * 60)
+        status = notarytool('info', submission_id, authentication, 120).get('status')
+        print('Notary status: ' + str(status))
+        if status == 'In Progress':
+            raise RuntimeError('Apple is still processing submission ' + submission_id + ' after ' + WAIT
+                               + '; nothing was rejected. Check it with notarytool info before running again')
+        if status != 'Accepted':
             print_issues(submission_id, authentication)
             raise RuntimeError('Notarization was not accepted')
 
