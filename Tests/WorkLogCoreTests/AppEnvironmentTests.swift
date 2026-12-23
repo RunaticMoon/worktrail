@@ -361,7 +361,8 @@ final class AppEnvironmentTests: XCTestCase {
     }
 
     private func payloadStarts(_ provider: MockAIProvider) throws -> [WorkDate] {
-        try provider.receivedInputs.map {
+        // 형식이 틀린 응답을 고쳐 달라는 재요청은 같은 리포트이므로 빼고 센다.
+        try provider.receivedInputs.filter { !$0.payloadJSON.contains("\"previousOutput\"") }.map {
             try JSONDecoder().decode(CatchUpPayload.self,
                                      from: Data($0.payloadJSON.utf8)).facts.range.start
         }
@@ -406,11 +407,9 @@ final class AppEnvironmentTests: XCTestCase {
 
         _ = try await env.runStartupCatchUp()
 
-        let inputs = provider.receivedInputs
-        XCTAssertFalse(inputs.isEmpty, "최근 작업에는 AI가 쓰여야 한다")
         let cutoff = env.calendar.adding(days: -7, to: today)
         let starts = try payloadStarts(provider)
-        XCTAssertEqual(starts.count, inputs.count)
+        XCTAssertFalse(starts.isEmpty, "최근 작업에는 AI가 쓰여야 한다")
         XCTAssertTrue(starts.allSatisfy { $0 >= cutoff },
                       "AI 입력은 최근 7일 작업에만: \(starts.map(\.iso))")
         XCTAssertFalse(starts.contains(old), "10일 전 작업에는 AI를 쓰지 않는다")

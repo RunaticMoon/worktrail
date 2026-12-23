@@ -208,6 +208,13 @@ public final class ReportService {
 
         let result = try await runner.submit(request, preflight: { [repo] in
             try TaskDisclosurePolicy(repo: repo).requireDisclosable(facts)
+        }, check: { output in
+            switch checkedDraft(output, facts: facts, seed: deterministic.submissionDraft) {
+            case .failure(let error): return [AIJobRunner.decodingProblem(error)]
+            case .success(let checked):
+                return checked.findings.filter { $0.severity == .error }
+                    .map { ($0.itemId.map { "\($0): " } ?? "") + $0.message }
+            }
         })
         // A source can become local-only while the provider is running. Neither
         // its response nor the deterministic fallback may persist the old facts.
@@ -218,7 +225,8 @@ public final class ReportService {
         guard result.job.status == .succeeded, let output = result.output else {
             let fallback = fallbackDraft(
                 deterministic.draft,
-                warning: "AI 초안을 만들지 못해 기록 기반 초안을 사용했습니다(\(result.job.status.rawValue))")
+                warning: "AI 초안을 만들지 못해 기록 기반 초안을 사용했습니다(\(result.job.status.rawValue))."
+                    + (result.job.lastErrorClass.map { " " + $0.userGuidance } ?? ""))
             let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
                                                   draft: fallback, mode: mode)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
@@ -227,11 +235,13 @@ public final class ReportService {
         }
 
         // AI 성공 → 로컬 검증. 파싱 실패·검증 오류면 기록 기반 초안으로 대체(REP-T15).
-        let rawJSON = output.rawJSON.trimmingCharacters(in: .whitespacesAndNewlines)
-        var aiDraft: StructuredDraft
-        do {
-            aiDraft = try decodeStructured(rawJSON, family: facts.family)
-        } catch {
+        let aiDraft: StructuredDraft
+        let findings: [ValidationFinding]
+        switch checkedDraft(output, facts: facts, seed: deterministic.submissionDraft) {
+        case .success(let checked):
+            aiDraft = checked.draft
+            findings = checked.findings
+        case .failure:
             let findings = [ValidationFinding(severity: .error, code: "ai_output_invalid",
                                               message: "AI 초안 JSON을 해석하지 못했습니다.")]
             let fallback = fallbackDraft(
@@ -244,18 +254,6 @@ public final class ReportService {
                                           usedFallback: true, aiSkippedUnchanged: false)
         }
 
-        // 보류·취소 등 앱이 계산한 검토 안내는 AI가 생략해도 유지한다.
-        if case .submission(var submission) = aiDraft, let seed = deterministic.submissionDraft {
-            var notes = seed.reviewNotes
-            for note in submission.reviewNotes where !notes.contains(note) { notes.append(note) }
-            submission.reviewNotes = notes
-            aiDraft = .submission(submission)
-        }
-
-        var findings = validate(aiDraft, facts: facts)
-        if case .submission(let submission) = aiDraft, let seed = deterministic.submissionDraft {
-            findings += SubmissionAIContract.validate(draft: submission, seed: seed, facts: facts)
-        }
         if hasErrors(findings) {
             let codes = findings.filter { $0.severity == .error }.map(\.code).joined(separator: ", ")
             let fallback = fallbackDraft(
@@ -332,6 +330,31 @@ public final class ReportService {
             switch self {
             case .submission(let draft): return try StableJSON.string(draft)
             case .performance(let draft): return try StableJSON.string(draft)
+            }
+        }
+    }
+
+    /// AI 응답 해석 → 앱이 보장할 값 반영 → 사실 검증. 재요청 판단과 저장이 같은 결과를 쓴다.
+    private func checkedDraft(_ output: AIJobOutput, facts: ReportFacts, seed: SubmissionDraft?)
+        -> Result<(draft: StructuredDraft, findings: [ValidationFinding]), Error> {
+        Result {
+            let raw = output.rawJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch try decodeStructured(raw, family: facts.family) {
+            case .submission(var submission):
+                guard let seed else {
+                    let draft = StructuredDraft.submission(submission)
+                    return (draft, validate(draft, facts: facts))
+                }
+                // 보류·취소 등 앱이 계산한 검토 안내는 AI가 생략해도 유지한다.
+                var notes = seed.reviewNotes
+                for note in submission.reviewNotes where !notes.contains(note) { notes.append(note) }
+                submission.reviewNotes = notes
+                let draft = StructuredDraft.submission(submission)
+                return (draft, validate(draft, facts: facts)
+                        + SubmissionAIContract.validate(draft: submission, seed: seed, facts: facts))
+            case .performance(let performance):
+                let draft = StructuredDraft.performance(PerformanceValidator.normalized(performance, facts: facts))
+                return (draft, validate(draft, facts: facts))
             }
         }
     }

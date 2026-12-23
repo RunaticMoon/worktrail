@@ -415,7 +415,7 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
         var historicalFallback = fallback
         historicalFallback.state = .superseded
         XCTAssertEqual(try h.repo.reportVersion(id: fallback.id), historicalFallback)
-        XCTAssertEqual(h.server.messages(withMethod: "turn/start").count, 2)
+        XCTAssertEqual(h.server.messages(withMethod: "turn/start").count, 3, "형식 오류 1회 + 수정 재요청 1회 + 사용자 재생성 1회")
     }
 
     func testStructuredOutputStillRejectsInventedCompletionAndEvidence() async throws {

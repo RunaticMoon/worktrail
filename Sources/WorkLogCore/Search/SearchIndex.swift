@@ -37,6 +37,8 @@ public struct SearchQuery: Sendable {
     public var range: DateRange?
     public var limit: Int
     public var offset: Int
+    /// 이 원본 ID 중에서만 찾는다. nil이면 제한하지 않는다.
+    var sourceIds: [String]?
 
     public init(text: String, types: Set<SearchSourceType>? = nil, projectIds: [String] = [],
                 tagIds: [String] = [], range: DateRange? = nil, limit: Int = 50, offset: Int = 0) {
@@ -102,7 +104,7 @@ public final class SearchIndex: @unchecked Sendable {
         try TaskDisclosurePolicy(repo: repo).allows(sourceType, sourceID: sourceID)
     }
 
-    private let repo: WorkRepository
+    let repo: WorkRepository
     private let db: SQLiteDatabase
 
     /// 이 SQLite 빌드가 FTS5 trigram을 지원해 search_fts를 유지하는지.
@@ -449,6 +451,12 @@ public final class SearchIndex: @unchecked Sendable {
             for raw in ordered { params.append(raw) }
         }
 
+        if let ids = query.sourceIds {
+            if ids.isEmpty { return [] }
+            filters.append("d.source_id IN (\(Array(repeating: "?", count: ids.count).joined(separator: ", ")))")
+            for id in ids { params.append(id) }
+        }
+
         if !query.projectIds.isEmpty {
             let placeholders = Array(repeating: "?", count: query.projectIds.count).joined(separator: ", ")
             filters.append("""
@@ -515,6 +523,12 @@ public final class SearchIndex: @unchecked Sendable {
                                                                   taskId: taskId)) ?? []))
         }
         return hits
+    }
+
+    /// 색인된 원문 전체. 없으면 nil.
+    func documentText(_ key: SearchHitKey) throws -> String? {
+        try db.queryOneV("SELECT text AS text FROM search_doc WHERE source_type = ? AND source_id = ?",
+                         key.sourceType.rawValue, key.sourceId)?.string("text")
     }
 
     // MARK: - 헬퍼

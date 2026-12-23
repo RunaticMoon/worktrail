@@ -27,15 +27,19 @@ public struct EvidenceRef: Sendable, Hashable, Codable {
     public var sourceType: SearchSourceType
     public var sourceId: String
     public var workDate: WorkDate?
+    /// 화면 표시용 짧은 조각.
     public var snippet: String
+    /// AI에 보내는 원문. 없으면 snippet을 보낸다.
+    public var text: String?
 
     public init(id: String, sourceType: SearchSourceType, sourceId: String,
-                workDate: WorkDate?, snippet: String) {
+                workDate: WorkDate?, snippet: String, text: String? = nil) {
         self.id = id
         self.sourceType = sourceType
         self.sourceId = sourceId
         self.workDate = workDate
         self.snippet = snippet
+        self.text = text
     }
 }
 
@@ -53,6 +57,8 @@ public struct GroundedParagraph: Sendable, Hashable {
 /// 기록 기반 답변 결과.
 public struct GroundedAnswer: Sendable {
     public var retryLimitReached: Bool = false
+    /// 실패 원인 안내용. 성공이면 nil.
+    public var errorClass: AIErrorClass?
     public var question: String
     public var paragraphs: [GroundedParagraph]
     public var missingEvidence: [String]
@@ -115,12 +121,23 @@ public final class GroundedAnswerService {
     /// 질문 최대 길이(문자).
     public static let maxQuestionLength = 500
 
+    /// 입력 자료를 읽는 방법. 저장된 사용자 템플릿에도 항상 적용한다.
+    static let payloadGuide = """
+
+
+    입력 자료 읽는 법:
+    today는 오늘 날짜다. 지난주(직전 월요일~일요일)·이번 달 같은 표현은 today를 기준으로 계산하고, sources의 workDate와 상태 변경 날짜로 확인한다.
+    sources는 앱이 질문과 관련될 수 있다고 고른 일반 기록이며 관련 없는 기록이 섞일 수 있다. 질문에 맞는 것만 쓰고 나머지는 언급하지 않는다.
+    업무 자료의 "현재 상태"와 "상태 변경"은 앱이 기록에서 계산한 값이다. 업무 목록을 물으면 조건에 맞는 업무를 빠짐없이 답하고 각 업무의 근거 ID를 붙인다.
+    업무 제목과 날짜로 답하고, 본문 문장에 자료 ID나 필드 이름을 쓰지 않는다.
+    """
+
     private let index: SearchIndex
     private let runner: AIJobRunner
     private let templates: TemplateStore
     private let maxEvidence: Int
 
-    public init(index: SearchIndex, runner: AIJobRunner, templates: TemplateStore, maxEvidence: Int = 20) {
+    public init(index: SearchIndex, runner: AIJobRunner, templates: TemplateStore, maxEvidence: Int = 40) {
         self.index = index
         self.runner = runner
         self.templates = templates
@@ -130,35 +147,15 @@ public final class GroundedAnswerService {
     // MARK: - 근거 수집
 
     /// AI 없이 결정적으로 근거만 모은다.
-    /// (a) 질문 전체 문자열 검색 → (b) 질문을 공백으로 나눈 각 단어(문장부호 제거) 검색.
-    /// (sourceType, sourceId) 기준 중복 제거, 최대 maxEvidence.
+    /// 질문의 핵심 낱말·업무 상태·기간으로 기록을 찾고 관련이 큰 순서로 최대 maxEvidence건을 돌려준다.
+    /// 사용자가 고른 scope는 넓히지 않는다.
     public func collectEvidence(question: String, scope: GroundedAnswerScope) throws -> [EvidenceRef] {
         let trimmed = try Self.validatedQuestion(question)
-
-        var terms: [String] = [trimmed]
-        for raw in trimmed.split(whereSeparator: { $0.isWhitespace }) {
-            let cleaned = Self.stripPunctuation(String(raw))
-            if !cleaned.isEmpty { terms.append(cleaned) }
-        }
-
-        var seen = Set<String>()
-        var refs: [EvidenceRef] = []
-        for term in terms {
-            if refs.count >= maxEvidence { break }
-            let hits = try index.search(SearchQuery(text: term, types: scope.types,
-                                                    projectIds: scope.projectIds,
-                                                    range: scope.range, limit: maxEvidence))
-            for hit in hits {
-                guard try index.allowsExternalAI(sourceType: hit.sourceType, sourceID: hit.sourceId) else { continue }
-                if refs.count >= maxEvidence { break }
-                let id = Self.evidenceId(sourceType: hit.sourceType, sourceId: hit.sourceId)
-                guard seen.insert(id).inserted else { continue }
-                refs.append(EvidenceRef(id: id, sourceType: hit.sourceType, sourceId: hit.sourceId,
-                                        workDate: hit.workDate, snippet: hit.snippet))
-            }
-        }
-        return refs
+        return try index.evidence(for: GroundedQuestion(trimmed, today: today, calendar: index.repo.calendar),
+                                  scope: scope, limit: maxEvidence)
     }
+
+    private var today: WorkDate { index.repo.calendar.workDate(of: index.repo.clock.now()) }
 
     // MARK: - payload
 
@@ -168,9 +165,10 @@ public final class GroundedAnswerService {
         let payload = Payload(
             jobType: AIJobType.groundedAnswer.rawValue,
             question: trimmed,
+            today: today,
             sources: try evidence.filter { try index.allowsExternalAI(sourceType: $0.sourceType, sourceID: $0.sourceId) }.map {
                 Payload.Source(id: $0.id, sourceType: $0.sourceType.rawValue,
-                               workDate: $0.workDate, text: $0.snippet)
+                               workDate: $0.workDate, text: $0.text ?? $0.snippet)
             }
         )
         return try StableJSON.string(payload)
@@ -196,7 +194,7 @@ public final class GroundedAnswerService {
         }
         // 답변은 질문의 언어를 따른다(저장된 예전 템플릿의 "한국어로 작성" 지시보다 우선).
         let instructions = SourceLanguage.appendingDirective(
-            to: template.instructions.replacingOccurrences(of: "{{question}}", with: trimmed),
+            to: template.instructions.replacingOccurrences(of: "{{question}}", with: trimmed) + Self.payloadGuide,
             sources: [trimmed])
         let request = AIJobRequest(jobType: .groundedAnswer, instructions: instructions,
                                    payloadJSON: payload, templateVersionId: template.versionId,
@@ -208,9 +206,17 @@ public final class GroundedAnswerService {
                     throw WorkLogError.policyBlocked("검색 근거의 로컬 전용 정책이 변경되었습니다. 다시 검색하세요.")
                 }
             }
+        }, check: { output in
+            do {
+                _ = try Self.decodeOutput(output.rawJSON)
+                return []
+            } catch let error as WorkLogError {
+                return [error.localizedDescription, "schemaVersion은 1, jobType은 \(AIJobType.groundedAnswer.rawValue)이어야 합니다."]
+            } catch { return [AIJobRunner.decodingProblem(error)] }
         })
         var answer = Self.interpret(result: result, question: trimmed, pool: pool)
         answer.retryLimitReached = result.retryLimitReached
+        answer.errorClass = result.job.lastErrorClass
         return answer
     }
 
@@ -266,7 +272,7 @@ public final class GroundedAnswerService {
             text = html.text
             if html.removed { warnings.append("본문에서 HTML 태그를 제거했습니다.") }
 
-            let links = replaceUngroundedLinks(in: text, evidenceSnippets: evidence.map(\.snippet))
+            let links = replaceUngroundedLinks(in: text, evidenceSnippets: evidence.map { $0.text ?? $0.snippet })
             text = links.text
             for url in links.removedURLs { warnings.append("근거에 없는 링크 제거: \(url)") }
 
@@ -297,10 +303,6 @@ public final class GroundedAnswerService {
         return decoded
     }
 
-    private static func evidenceId(sourceType: SearchSourceType, sourceId: String) -> String {
-        "\(sourceType.canonicalSourceType.rawValue):\(sourceId)"
-    }
-
     private static func validatedQuestion(_ question: String) throws -> String {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -310,11 +312,6 @@ public final class GroundedAnswerService {
             throw WorkLogError.validation("질문이 너무 깁니다. \(maxQuestionLength)자 이하로 입력하세요.")
         }
         return trimmed
-    }
-
-    /// 단어 앞뒤의 문장부호를 제거한다. 내부 문자는 보존한다.
-    private static func stripPunctuation(_ word: String) -> String {
-        word.trimmingCharacters(in: .punctuationCharacters)
     }
 
     /// `<[^>]+>` 패턴을 제거한다. 태그가 있었으면 removed = true.
@@ -368,6 +365,8 @@ public final class GroundedAnswerService {
 private struct Payload: Codable {
     var jobType: String
     var question: String
+    /// "지난주" 같은 표현을 해석할 기준 날짜.
+    var today: WorkDate
     var sources: [Source]
 
     struct Source: Codable {

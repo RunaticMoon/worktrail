@@ -52,7 +52,7 @@ import Observation
             case .succeeded:
                 if !result.warnings.isEmpty { message = result.warnings.joined(separator: "\n") }
                 else if result.links.isEmpty { message = "새로운 연결 제안이 없습니다." }
-            default: message = "연결 제안을 만들지 못했습니다. AI 연결 상태를 확인하세요."
+            default: message = "연결 제안을 만들지 못했습니다. " + (result.errorClass ?? .unknown).userGuidance
             }
         } catch { if memo?.id == id { message = "연결 제안을 불러오지 못했습니다. 다시 요청하세요." } }
     }

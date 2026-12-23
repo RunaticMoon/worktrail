@@ -61,7 +61,7 @@ final class QuizModelStatusTests: XCTestCase {
         XCTAssertTrue(quiz.canGenerate)
         await quiz.generate(reportDate: monday)
 
-        XCTAssertEqual(quiz.message, "질문 생성 상태: 인증 필요. AI 연결을 확인하고 다시 요청하세요.")
+        XCTAssertEqual(quiz.message, "질문 생성 상태: 인증 필요. 설정에서 AI 로그인 또는 API 키를 확인하세요.")
         XCTAssertFalse(quiz.message?.contains("blocked_auth") ?? true, "원시 상태값이 노출되면 안 된다")
         XCTAssertTrue(quiz.questions.isEmpty)
     }

@@ -101,25 +101,8 @@ public enum PerformanceValidator {
 
                 // REP-T10: 프로젝트 근거 불일치
                 if item.kind == .activity && !item.evidenceIds.isEmpty {
-                    let evidenceSources = item.evidenceIds.compactMap { sourceById[$0] }
                     for projectId in item.projectIds {
-                        let satisfied = evidenceSources.contains { source in
-                            if source.projectIds.contains(projectId) { return true }
-                            if source.projectIds.isEmpty, let taskId = source.taskId,
-                               facts.task(taskId)?.projectIds == [projectId] {
-                                return true
-                            }
-                            if source.projectIds.isEmpty, source.kind == .github || source.kind == .jira {
-                                // Imported records retain memo identities. An explicit accepted link
-                                // supports only this item's task and that task's single project.
-                                return facts.memoLinksAccepted.contains { link in
-                                    source.id == FactSource.memoId(link.memoId)
-                                        && item.taskIds.contains(link.taskId)
-                                        && facts.task(link.taskId)?.projectIds == [projectId]
-                                }
-                            }
-                            return false
-                        }
+                        let satisfied = supports(projectId: projectId, item: item, facts: facts, sourceById: sourceById)
                         if !satisfied {
                             findings.append(.init(severity: .error, code: "project_evidence_mismatch",
                                                   message: "근거가 뒷받침하지 않는 프로젝트 기여입니다: \(projectId)",
@@ -179,11 +162,17 @@ public enum PerformanceValidator {
                 if item.kind == .state, let taskId = item.taskIds.first, let task = facts.task(taskId),
                    task.statusAtCutoff == .cancelled || task.statusAtCutoff == .onHold,
                    task.completionDatesInRange.isEmpty {
-                    var probe = item.text.replacingOccurrences(of: "미완료", with: "")
+                    // 업무 제목에 들어 있는 "완료"·"보류" 같은 낱말은 상태 주장이 아니다.
+                    let text = task.title.isEmpty ? item.text : item.text.replacingOccurrences(of: task.title, with: " ")
+                    var probe = text.replacingOccurrences(of: "미완료", with: "")
                     probe = probe.replacingOccurrences(of: "적용 완료", with: "")
-                    if probe.contains("완료") || Self.claimsCompletionInEnglish(item.text) {
-                        findings.append(.init(severity: .error, code: "status_misrepresented",
-                                              message: "취소·보류 업무를 완료로 표현했습니다: \(taskId)",
+                    if probe.contains("완료") || Self.claimsCompletionInEnglish(text) {
+                        // "보류되었고 목록 정리만 완료됨"처럼 실제 상태를 밝혔으면 차단하지 않고 검토만 요청한다.
+                        let stated = Self.statesActualStatus(text, status: task.statusAtCutoff)
+                        findings.append(.init(severity: stated ? .warning : .error, code: "status_misrepresented",
+                                              message: stated
+                                                  ? "취소·보류 업무에 완료 표현이 함께 있습니다(사용자 검토 필요): \(task.title)"
+                                                  : "취소·보류 업무를 완료로 표현했습니다: \(taskId)",
                                               itemId: itemId))
                     }
                 }
@@ -206,10 +195,91 @@ public enum PerformanceValidator {
         return findings
     }
 
+    /// 항목이 인용한 근거가 그 프로젝트의 기여를 뒷받침하는지(REP-T10).
+    private static func supports(projectId: String, item: PerformanceItem, facts: ReportFacts,
+                                 sourceById: [String: FactSource]) -> Bool {
+        item.evidenceIds.compactMap { sourceById[$0] }.contains { source in
+            if source.projectIds.contains(projectId) { return true }
+            if source.projectIds.isEmpty, let taskId = source.taskId,
+               facts.task(taskId)?.projectIds == [projectId] {
+                return true
+            }
+            if source.projectIds.isEmpty, source.kind == .github || source.kind == .jira {
+                // Imported records retain memo identities. An explicit accepted link
+                // supports only this item's task and that task's single project.
+                return facts.memoLinksAccepted.contains { link in
+                    source.id == FactSource.memoId(link.memoId)
+                        && item.taskIds.contains(link.taskId)
+                        && facts.task(link.taskId)?.projectIds == [projectId]
+                }
+            }
+            return false
+        }
+    }
+
+    /// AI 초안에서 사실을 바꾸지 않고 고칠 수 있는 표시만 정리한다.
+    /// - 근거가 뒷받침하지 않는 프로젝트 연결은 뺀다(없는 기여를 만들지 않는 방향).
+    /// - 겹치는 itemId는 새로 붙인다.
+    /// - 어느 업무인지 알 수 없는 문장 앞에는 업무 제목을 붙인다.
+    static func normalized(_ draft: PerformanceDraft, facts: ReportFacts) -> PerformanceDraft {
+        let sourceById = Dictionary(facts.sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let known = Set(facts.projects.map(\.id))
+        var result = draft
+        var removed = 0
+        var used = Set<String>()
+        for section in result.sections.indices {
+            let heading = result.sections[section].heading
+            for index in result.sections[section].items.indices {
+                var item = result.sections[section].items[index]
+                if item.kind == .activity, !item.evidenceIds.isEmpty {
+                    // 입력에 없는 프로젝트 ID는 남겨 검증에서 오류로 잡는다.
+                    let kept = item.projectIds.filter {
+                        !known.contains($0) || supports(projectId: $0, item: item, facts: facts, sourceById: sourceById)
+                    }
+                    removed += item.projectIds.count - kept.count
+                    item.projectIds = kept
+                }
+                if !used.insert(item.itemId).inserted {
+                    var suffix = 2
+                    while !used.insert("\(item.itemId)-\(suffix)").inserted { suffix += 1 }
+                    item.itemId += "-\(suffix)"
+                }
+                if item.taskIds.count == 1, let title = facts.task(item.taskIds[0])?.title,
+                   !item.text.isEmpty, !mentions(title, in: heading + " " + item.text) {
+                    item.text = "\(title) — \(item.text)"
+                }
+                result.sections[section].items[index] = item
+            }
+        }
+        if removed > 0 {
+            result.warnings.append("근거로 확인되지 않은 프로젝트 연결 \(removed)건을 제외했습니다.")
+        }
+        return result
+    }
+
+    /// 제목이 그대로 있거나, 제목 낱말의 절반 이상이 있으면 그 업무를 말한 것으로 본다.
+    private static func mentions(_ title: String, in text: String) -> Bool {
+        let text = normalized(text).lowercased()
+        if text.contains(normalized(title).lowercased()) { return true }
+        let words = title.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).filter { $0.count >= 2 }
+        guard !words.isEmpty else { return false }
+        return words.filter { text.contains($0) }.count * 2 >= words.count
+    }
+
+    private static func statesActualStatus(_ text: String, status: TaskStatus?) -> Bool {
+        let lower = text.lowercased()
+        switch status {
+        case .onHold: return ["보류", "on hold", "on-hold", "paused"].contains { lower.contains($0) }
+        case .cancelled: return ["취소", "cancelled", "canceled"].contains { lower.contains($0) }
+        default: return false
+        }
+    }
+
     // MARK: - 정규식 유틸
 
     /// 영어 출력의 단위도 검사한다. 영문 단위는 더 긴 단어의 앞부분과 겹치지 않게 뒤에 영문자가 없을 때만 맞춘다.
-    private static let numberPattern = "(?i)[0-9]+(\\.[0-9]+)?\\s*(%|퍼센트|배|시간|분|초|건|원|명|(?:ms|percent|hours?|hrs?|minutes?|mins?|seconds?|secs?|times|cases?|people|won|krw)(?![a-z]))"
+    /// "2026-08-17 원인", "3분기", "2 배포"처럼 날짜나 다른 낱말의 앞부분은 단위가 아니다.
+    private static let numberPattern = "(?i)(?<![0-9]{4}-[0-9]{2}-)(?<![0-9])[0-9]+(\\.[0-9]+)?\\s*(%|퍼센트|시간|건|배(?![포치송])|분(?![기석])|초(?!안)|원(?![인문본칙격])|명(?![세칭])|(?:ms|percent|hours?|hrs?|minutes?|mins?|seconds?|secs?|times|cases?|people|won|krw)(?![a-z]))"
 
     /// 영어 완료 표현. 앞뒤가 영문자가 아니면 맞춘다("completed로 기록"처럼 한글 조사가 붙어도 잡고,
     /// "incomplete"·"abandoned" 같은 다른 단어의 일부는 제외한다).

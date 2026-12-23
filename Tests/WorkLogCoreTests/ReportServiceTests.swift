@@ -181,7 +181,7 @@ final class ReportServiceTests: XCTestCase {
         let first = try await h.service.generateSubmission(reportDate: reportDate, mode: .automatic, useAI: true)
         _ = try created(first)
         let runCountAfterFirst = h.provider.runCount
-        XCTAssertEqual(runCountAfterFirst, 1)
+        XCTAssertEqual(runCountAfterFirst, 2, "첫 요청 + 형식이 틀린 응답의 수정 재요청 1회")
 
         let second = try await h.service.generateSubmission(reportDate: reportDate, mode: .automatic, useAI: true)
         guard case .unchanged = second.outcome else { return XCTFail("unchanged를 기대: \(second.outcome)") }
@@ -211,7 +211,7 @@ final class ReportServiceTests: XCTestCase {
                                                            useAI: true)
         _ = try created(first)
         let runCountAfterFirst = h.provider.runCount
-        XCTAssertEqual(runCountAfterFirst, 1)
+        XCTAssertEqual(runCountAfterFirst, 2, "첫 요청 + 형식이 틀린 응답의 수정 재요청 1회")
 
         h.clock.advance(by: 5)
         let second = try await h.service.generateSubmission(reportDate: reportDate, mode: .automatic,

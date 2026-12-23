@@ -56,6 +56,55 @@ public enum MeetingSummaryContract {
         }
     }
 
+    /// 인용이 지정한 원문과 띄어쓰기만 다르면 실제 원문 구절로 맞춘다.
+    /// 맞는 구절이 없거나 자료 ID가 틀린 인용은 그대로 두어 검증에서 걸러지게 한다.
+    static func aligningCitations(_ output: MeetingSummaryOutput, sources: [MeetingSummarySource]) -> MeetingSummaryOutput {
+        func align(_ items: [MeetingSummaryItem]) -> [MeetingSummaryItem] {
+            items.map { item in
+                var item = item
+                item.citations = item.citations.map { citation in
+                    guard let source = sources.first(where: { $0.id == citation.sourceID }),
+                          !source.text.contains(citation.quote),
+                          let quote = passage(matching: citation.quote, in: source.text) else { return citation }
+                    return MeetingCitation(sourceID: source.id, quote: quote)
+                }
+                return item
+            }
+        }
+        var result = output
+        result.summary = align(output.summary); result.decisions = align(output.decisions)
+        result.actionItems = align(output.actionItems); result.openQuestions = align(output.openQuestions)
+        return result
+    }
+
+    /// 공백을 무시하고 일치하는 원문 구절. 너무 짧은 인용은 우연히 겹칠 수 있어 맞추지 않는다.
+    private static func passage(matching quote: String, in text: String) -> String? {
+        let needle = quote.filter { !$0.isWhitespace }
+        guard needle.count >= 8 else { return nil }
+        var compact = ""
+        var indices: [String.Index] = []
+        for index in text.indices where !text[index].isWhitespace {
+            compact.append(text[index]); indices.append(index)
+        }
+        guard compact.count == indices.count, let found = compact.range(of: needle) else { return nil }
+        let lower = compact.distance(from: compact.startIndex, to: found.lowerBound)
+        let upper = compact.distance(from: compact.startIndex, to: found.upperBound) - 1
+        guard indices.indices.contains(lower), indices.indices.contains(upper) else { return nil }
+        let result = String(text[indices[lower]...indices[upper]])
+        return result.count <= 1_000 ? result : nil
+    }
+
+    /// 재요청 때 어떤 인용을 고쳐야 하는지 알려 준다.
+    static func unmatchedQuotes(_ rawJSON: String, sources: [MeetingSummarySource]) -> [String] {
+        guard let decoded = try? StableJSON.decode(MeetingSummaryOutput.self, from: rawJSON) else { return [] }
+        let output = aligningCitations(decoded, sources: sources)
+        return (output.summary + output.decisions + output.actionItems + output.openQuestions).flatMap { item in
+            item.citations.filter { citation in
+                !sources.contains { $0.id == citation.sourceID && $0.text.contains(citation.quote) }
+            }.map { "sourceID와 원문에 그대로 있는 구절로 바꿔야 하는 인용: \($0.sourceID) \($0.quote.prefix(120))" }
+        }
+    }
+
     /// 근거 연결 검증은 인용 존재 여부를 확인한다. 의미상 정확성은 사용자가 초안을 검토한다.
     public static func render(_ output: MeetingSummaryOutput, sources: [MeetingSummarySource]) -> String {
         let byID = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

@@ -317,20 +317,21 @@ final class ReportsPlanPresentationTests: XCTestCase {
         XCTAssertNil(model.proposal)
     }
     @MainActor func testAIOnlyRunsOnExplicitGenerationWithUseAIEnabled() async throws {
+        // 이 provider는 계약과 다른 응답을 돌려주므로 생성 한 번에 요청 1회 + 수정 재요청 1회다.
         let provider = MockAIProvider(); let env = try environment(provider: provider)
         _ = try env.tasks.createTask(title: "AI 생성 대상 업무", initialStatus: .inProgress, workDate: prior)
         let model = ReportsModel(environment: env)
         XCTAssertTrue(model.useAI); XCTAssertTrue(model.isAIAvailable)
         model.load(); model.loadSelection(); XCTAssertEqual(provider.runCount, 0)
         model.useAI = false; await model.generate(); XCTAssertEqual(provider.runCount, 0)
-        model.useAI = true; await model.generate(); XCTAssertEqual(provider.runCount, 1)
+        model.useAI = true; await model.generate(); XCTAssertEqual(provider.runCount, 2)
         XCTAssertTrue(model.usedFallback); XCTAssertFalse(model.findings.isEmpty)
         XCTAssertEqual(model.aiJobStatus, .succeeded)
         model.family = .performance; model.loadSelection()
-        model.useAI = false; await model.generate(); XCTAssertEqual(provider.runCount, 1)
-        model.useAI = true; await model.generate(); XCTAssertEqual(provider.runCount, 2)
+        model.useAI = false; await model.generate(); XCTAssertEqual(provider.runCount, 2)
+        model.useAI = true; await model.generate(); XCTAssertEqual(provider.runCount, 4)
         model.load(); model.selectVersion(try XCTUnwrap(model.versions.first?.id))
-        XCTAssertEqual(provider.runCount, 2)
+        XCTAssertEqual(provider.runCount, 4)
     }
     @MainActor func testQuizUnavailableWithoutAIAndWhenSettingsDisableAI() async throws {
         let quiz = QuizModel(environment: try environment())

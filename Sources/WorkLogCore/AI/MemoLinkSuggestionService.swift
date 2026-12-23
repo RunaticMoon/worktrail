@@ -37,9 +37,13 @@ public struct MemoLinkSuggestionResult: Sendable {
     public var jobStatus: AIJobStatus
     /// 검증 탈락 사유(한국어).
     public var warnings: [String]
+    /// 실패 원인 안내용. 성공이면 nil.
+    public var errorClass: AIErrorClass?
 
-    public init(links: [MemoTaskLink], jobStatus: AIJobStatus, warnings: [String]) {
+    public init(links: [MemoTaskLink], jobStatus: AIJobStatus, warnings: [String],
+                errorClass: AIErrorClass? = nil) {
         self.links = links; self.jobStatus = jobStatus; self.warnings = warnings
+        self.errorClass = errorClass
     }
 }
 
@@ -74,15 +78,25 @@ public final class MemoLinkSuggestionService {
                                    payloadJSON: prepared.payloadJSON,
                                    templateVersionId: versionId)
         let candidateIDs = prepared.candidateTaskIds
-        let result = try await runner.submit(request, preflight: { [repo] in
+        // 사용자가 버튼을 눌렀을 때만 실행된다. 앞선 실패 횟수 때문에 다시 요청할 수 없게 하지 않는다.
+        let result = try await runner.submit(request, retryExhausted: true, preflight: { [repo] in
             guard try TaskDisclosurePolicy(repo: repo).protectedTaskIDs().isDisjoint(with: candidateIDs) else {
                 throw WorkLogError.policyBlocked("연결 후보에 로컬 전용 업무가 포함되었습니다. 다시 시도하세요.")
             }
+        }, check: { output in
+            do {
+                let decoded = try StableJSON.decode(MemoTaskSuggestionOutput.self, from: output.rawJSON)
+                guard decoded.schemaVersion == 1, decoded.jobType == AIJobType.memoTaskSuggestions.rawValue else {
+                    return ["schemaVersion은 1, jobType은 \(AIJobType.memoTaskSuggestions.rawValue)이어야 합니다."]
+                }
+                return []
+            } catch { return [AIJobRunner.decodingProblem(error)] }
         })
 
         // 8) AI가 성공하지 않았으면 저장하지 않고 상태만 전달한다.
         guard result.job.status == .succeeded else {
-            return MemoLinkSuggestionResult(links: [], jobStatus: result.job.status, warnings: [])
+            return MemoLinkSuggestionResult(links: [], jobStatus: result.job.status, warnings: [],
+                                            errorClass: result.job.lastErrorClass)
         }
         guard let output = result.output else {
             return MemoLinkSuggestionResult(links: [], jobStatus: result.job.status,

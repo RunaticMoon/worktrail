@@ -297,7 +297,7 @@ final class UXFlowVerificationTests: XCTestCase {
         XCTAssertEqual(provider.runCount, 0)
         await search.askAI()
         XCTAssertGreaterThan(provider.runCount, 0)
-        XCTAssertEqual(search.aiMessage, "AI 답변을 만들지 못했습니다. 잠시 후 다시 요청하세요.")
+        XCTAssertEqual(search.aiMessage, "AI 답변을 만들지 못했습니다. AI 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
         XCTAssertEqual(search.hits.count, 1)
         XCTAssertNotNil(search.selectedHit, "AI 실패 후에도 선택·결과 유지")
         XCTAssertNil(search.errorMessage)

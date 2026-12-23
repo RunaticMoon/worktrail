@@ -195,7 +195,8 @@ public final class TemplateStore {
             composed += "\n\n문체 참고용 출력 예시 (JSON 안의 문장에만 적용):\n" + version.outputExample
             composed += "\n\n예시의 문체만 JSON 안의 문장에 반영한다. 최종 응답은 지정된 JSON 객체 하나만 반환한다. 일반 텍스트 보고서, 코드 펜스, 앞뒤 설명은 반환하지 않는다."
         }
-        if try template(id: version.templateId)?.purpose == .submissionWeekly {
+        let purpose = try template(id: version.templateId)?.purpose
+        if purpose == .submissionWeekly {
             // 사용자 템플릿에서 반환 형식을 지웠거나 예전 버전의 문체 예시를 사용해도
             // 실제 디코더와 turn/start.outputSchema의 계약을 실행 시점에 명시한다.
             composed += """
@@ -219,6 +220,26 @@ public final class TemplateStore {
             """
             // 지시문도 AI 입력 digest에 포함되므로 키 순서를 고정한다.
             composed += "\n" + (try StableJSON.string(SubmissionOutputSchema.schema))
+        }
+        if purpose == .performanceDaily || purpose == .performancePeriodic {
+            // Daily 템플릿은 "P-03과 동일한 계약"이라고만 적혀 있어 형식을 여기서 함께 보내야 한다.
+            composed += """
+
+
+            앱 필수 상세 리포트 계약:
+            위 지침은 내용과 문체에 적용하고, 반환 형식은 아래 앱 계약을 따른다. 입력 사실은 모두 facts에 있다.
+            periodType은 facts.periodType 값을 그대로 쓴다. taskIds, projectIds, evidenceIds에는 facts.tasks, facts.projects, facts.sources에 있는 ID만 쓰고 임의 ID나 예시 ID를 만들지 않는다.
+            itemId는 리포트 전체에서 서로 다르게 붙인다.
+            각 항목의 text에는 업무 제목을 넣어 그 문장만 읽어도 어느 업무인지 알 수 있게 한다. 상태만 적은 "기준 시점 상태는 진행 중임" 같은 문장은 쓰지 않는다. 같은 업무의 항목은 이어서 배치한다.
+            text, reason, warnings에는 ID, 필드 이름, 영문 상태값(in_progress 등)을 쓰지 않고 출력 언어의 일반 낱말로 쓴다(한국어면 예정·진행·보류·완료·취소).
+            kind가 state인 항목은 업무 하나에 최대 한 번만 만들고 taskIds에 그 업무 하나만 넣는다. 수행 내용은 kind가 activity인 항목으로 쓴다.
+            activity 항목의 projectIds에는 인용한 근거(facts.sources)의 projectIds에 있는 프로젝트만 넣는다. 근거의 projectIds가 비어 있으면 그 업무의 프로젝트가 하나일 때만 넣고, 여러 개면 []로 둔다.
+            업무 상태는 facts.tasks의 statusAtCutoff를 따른다. on_hold 업무는 보류, cancelled 업무는 취소라고 쓰고 업무가 완료되었다고 쓰지 않는다. 일부 작업만 끝났다면 업무 상태와 구분해서 쓴다.
+            근거를 찾지 못한 내용은 missingEvidence에 업무마다 최대 한 건, 성과 설명에 꼭 필요한 것만 적는다. 모든 업무에 같은 이유를 반복하지 않는다. 내용이 없는 배열은 생략하거나 null로 바꾸지 않고 []로 반환한다.
+            최종 응답은 아래 JSON Schema의 모든 필드를 포함한 JSON 객체 하나만 반환한다.
+            앱 필수 출력 JSON Schema:
+            """
+            composed += "\n" + (try StableJSON.string(PerformanceOutputSchema.schema))
         }
         return composed
     }

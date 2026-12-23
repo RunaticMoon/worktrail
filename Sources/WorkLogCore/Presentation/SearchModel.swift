@@ -179,13 +179,14 @@ public struct SearchState: Equatable, Sendable {
             guard requestRevision == revision else { return }
             answer = result
             if result.retryLimitReached {
-                aiMessage = "AI 재시도 한도에 도달했습니다. 인증·연결을 확인한 뒤 AI 답변을 다시 요청하면 재시도합니다."
+                aiMessage = "AI 재시도 한도에 도달했습니다. " + (result.errorClass ?? .unknown).userGuidance
+                    + " 확인한 뒤 AI 답변을 다시 요청하면 재시도합니다."
                 return
             }
             switch result.jobStatus {
             case .blockedAuth: aiMessage = "AI 인증을 확인한 뒤 다시 요청하세요."
             case .blockedPolicy: aiMessage = "회사 정책에 따라 AI 요청이 차단되었습니다."
-            case .failed: aiMessage = "AI 답변을 만들지 못했습니다. 잠시 후 다시 요청하세요."
+            case .failed: aiMessage = "AI 답변을 만들지 못했습니다. " + (result.errorClass ?? .unknown).userGuidance
             case .cancelled: aiMessage = "AI 요청이 취소되었습니다."
             default: break
             }

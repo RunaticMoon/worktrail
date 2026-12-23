@@ -10,14 +10,18 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
     private let transport: any ChatGPTHTTPTransport
     private let blockedSkillPathPrefixes: [String]
     private let profileResolver: (@Sendable (AIJobType) throws -> AITaskProfile)?
+    /// 일시적인 서버 오류·빈 응답을 다시 시도하기 전 대기 시간(초). 개수가 추가 시도 횟수다.
+    private let retryDelays: [Double]
     private var jobs: [String: Task<AIJobOutput, Error>] = [:]
 
     public init(settings: AIConnectionSettings, credentials: any ServiceCredentialStore,
                 transport: any ChatGPTHTTPTransport = ChatGPTURLSessionTransport(),
                 blockedSkillPathPrefixes: [String] = [],
-                profileResolver: (@Sendable (AIJobType) throws -> AITaskProfile)? = nil) {
+                profileResolver: (@Sendable (AIJobType) throws -> AITaskProfile)? = nil,
+                retryDelays: [Double] = [2, 8]) {
         self.settings = settings; self.credentials = credentials; self.transport = transport
         self.blockedSkillPathPrefixes = blockedSkillPathPrefixes; self.profileResolver = profileResolver
+        self.retryDelays = retryDelays
     }
     public func checkCapabilities() async -> AICapabilities {
         AICapabilities(installed: true, protocolCompatible: true, notes: ["OpenAI 호환 Chat Completions API"])
@@ -77,13 +81,22 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
         request.httpMethod = "POST"; request.timeoutInterval = 600
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(JSONValue.object(body))
+        for delay in retryDelays {
+            let response = try await transport.send(request)
+            try Task.checkCancellation()
+            guard Self.isTransient(response) else { return try output(response, input: input, model: model) }
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        }
         let response = try await transport.send(request)
         try Task.checkCancellation()
+        return try output(response, input: input, model: model)
+    }
+    private func output(_ response: ChatGPTHTTPResponse, input: AIJobInput, model: String) throws -> AIJobOutput {
         guard response.status == 200 else { throw Self.responseError(response) }
         guard let object = try? JSONDecoder().decode(JSONValue.self, from: response.body),
               let choice = object["choices"]?.arrayValue?.first,
               choice["finish_reason"]?.stringValue == "stop",
-              let content = choice["message"]?["content"]?.stringValue, !content.isEmpty,
+              let content = choice["message"]?["content"]?.stringValue.map(Self.unfenced), !content.isEmpty,
               content.utf8.count <= (input.jobType == .meetingSummary ? 65_536 : 1_048_576),
               let json = try? JSONDecoder().decode(JSONValue.self, from: Data(content.utf8)),
               case .object = json else {
@@ -91,6 +104,22 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
         }
         return AIJobOutput(rawJSON: content, model: object["model"]?.stringValue ?? model,
                            providerRef: object["id"]?.stringValue)
+    }
+    /// 서버 과부하·교체와, DeepSeek JSON 모드가 JSON이 아닌 출력을 공백으로 바꿔 보내는 경우.
+    /// 한도·잔액·인증 오류는 다시 보내지 않는다.
+    static func isTransient(_ response: ChatGPTHTTPResponse) -> Bool {
+        if [500, 502, 503, 504].contains(response.status) { return true }
+        guard response.status == 200,
+              let choice = (try? JSONDecoder().decode(JSONValue.self, from: response.body))?["choices"]?.arrayValue?.first,
+              choice["finish_reason"]?.stringValue == "stop",
+              let content = choice["message"]?["content"]?.stringValue else { return false }
+        return content.allSatisfy(\.isWhitespace)
+    }
+    /// JSON 모드를 지원하지 않는 호환 서버가 붙이는 코드 펜스만 벗긴다.
+    static func unfenced(_ content: String) -> String {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("```"), trimmed.hasSuffix("```"), let newline = trimmed.firstIndex(of: "\n") else { return trimmed }
+        return String(trimmed[trimmed.index(after: newline)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private func authorizedRequest(path: String, allowAuthenticationUI: Bool = false) throws -> URLRequest {
         let endpoint = try settings.endpoint()

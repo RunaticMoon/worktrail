@@ -307,7 +307,7 @@ struct MeetingsScreen: View {
                     }
                     Text("요약을 실행하면 활성 전사 텍스트·회의 메모·선택한 메모가 연결된 ChatGPT 계정으로 전송됩니다. 음성 파일은 전송하지 않습니다.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if !model.canSummarize { Text("외부 AI 요약은 설정의 AI 사용 및 ChatGPT 연결 상태를 확인해 주세요.").font(.caption) }
+                    if !model.canSummarize { Text("외부 AI 요약은 설정의 AI 사용 및 AI 연결 상태를 확인해 주세요.").font(.caption) }
                 }
                 if let summary = meeting.summary, !summary.isManual { aiSummary(meeting, summary) }
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)

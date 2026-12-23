@@ -237,7 +237,9 @@ final class PresentationTests: XCTestCase {
     }
 
     @MainActor func testMemoSuggestionIsExplicitAndDecisionPreservesSourceAndStatus() async throws {
-        let provider = MockAIProvider(); let env = try environment(provider: provider)
+        let provider = MockAIProvider(responses: [.memoTaskSuggestions:
+            #"{"schemaVersion":1,"jobType":"memo_task_suggestions","suggestions":[]}"#])
+        let env = try environment(provider: provider)
         let task = try env.tasks.createTask(title: "관련 업무")
         let memo = try env.tasks.captureMemo(body: "논의 내용")
         let model = MemoDetailModel(environment: env); model.load(id: memo.id)
