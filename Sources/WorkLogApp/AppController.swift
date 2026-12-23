@@ -128,6 +128,7 @@ import WorkLogCore
             backups = BackupModel(environment: env)
             meetings = MeetingsModel(environment: env, audio: MeetingRecordingSession(environment: env,
                 cohereTranscriber: { MeetingCohereEngine(models: $0) }))
+            meetings?.onPresetsChanged = { [weak self] in self?.refreshBackgroundServices() }
             if !usesFixture {
                 activityIntegrations = ActivityIntegrationsModel(dataRoot: env.options.paths.dataRoot,
                     repo: env.repo, credentials: serviceCredentials,
@@ -509,11 +510,17 @@ import WorkLogCore
         taskNotifications?.onOpenTask = { [weak self] id in
             self?.activateMainWindow(); self?.openTask(id)
         }
+        taskNotifications?.onOpenMeetings = { [weak self] in self?.showMeetingsWindow() }
+        taskNotifications?.onStartMeetingPreset = { [weak self] id in self?.startMeetingPreset(id) }
     }
     func openMeeting(_ hit: MeetingLocalSearchHit) {
         guard meetings?.save() == true else { showMeetingsWindow(); return }
         meetings?.openLocalSearchHit(hit)
         showMeetingsWindow()
+    }
+    func startMeetingPreset(_ id: String) {
+        showMeetingsWindow()
+        meetings?.startPreset(id)
     }
     private func showMeetingsWindow() {
         route = .meetings

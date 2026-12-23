@@ -7,12 +7,14 @@ import WorkLogCore
     let markdown: String
     private let identifier: String
     private let bodyLabel: String
+    private let context: ReportReadingContext?
     @StateObject private var document: ParsedDocumentState<[MarkdownDocumentBlock]>
     @State private var mode: DocumentDisplayMode = .preview
 
     init(markdown: String, accessibilityIdentifier: String? = nil,
-         accessibilityLabel: String = "Markdown 본문, 읽기 전용") {
+         accessibilityLabel: String = "Markdown 본문, 읽기 전용", context: ReportReadingContext? = nil) {
         self.markdown = markdown
+        self.context = context
         self.identifier = accessibilityIdentifier ?? "markdown-document"
         self.bodyLabel = accessibilityLabel
         // StateObject's autoclosure parses only when this view identity is first installed.
@@ -27,7 +29,7 @@ import WorkLogCore
             } else if mode == .preview {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(document.value.indices, id: \.self) { index in
-                        MarkdownBlockView(block: document.value[index])
+                        MarkdownBlockView(block: document.value[index], context: context)
                     }
                 }
                 .textSelection(.enabled)
@@ -54,9 +56,7 @@ import WorkLogCore
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier(identifier)
         .onChange(of: markdown, initial: true) { _, source in document.update(source) }
-        .environment(\.openURL, OpenURLAction { url in
-            ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
-        })
+        .worklogSafeLinks()
     }
 }
 
@@ -79,25 +79,55 @@ import WorkLogCore
     }
 }
 
-private struct MarkdownBlockView: View {
+/// Short Markdown such as a memo quoted as evidence; no display-mode switch of its own.
+struct MarkdownExcerptView: View {
+    let markdown: String
+    var body: some View {
+        let blocks = MarkdownDocumentParser.parse(markdown)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(blocks.indices, id: \.self) { MarkdownBlockView(block: blocks[$0], isExcerpt: true) }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .worklogSafeLinks()
+    }
+}
+
+extension View {
+    /// Report and memo text may only open web and mail links.
+    func worklogSafeLinks() -> some View {
+        environment(\.openURL, OpenURLAction { url in
+            ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
+        })
+    }
+}
+
+struct MarkdownBlockView: View {
     let block: MarkdownDocumentBlock
+    /// Present for performance reports: internal evidence and task IDs become readable controls.
+    var context: ReportReadingContext? = nil
+    var isExcerpt = false
 
     @ViewBuilder var body: some View {
         switch block {
         case .heading(let level, let text):
-            Text(inline(text))
-                .font(headingFont(level))
-                .padding(.top, level == 1 ? 8 : 12)
+            Text(MarkdownInline.attributed(text))
+                .font(isExcerpt ? .callout.weight(.semibold) : headingFont(level))
+                .padding(.top, isExcerpt ? 0 : (level == 1 ? 8 : 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            Text(inline(text)).lineSpacing(4)
+            Text(MarkdownInline.attributed(text)).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
         case .listItem(let marker, let text, let depth):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(marker).monospacedDigit().foregroundStyle(WorkLogTheme.muted)
-                Text(inline(text)).frame(maxWidth: .infinity, alignment: .leading)
+                if let context {
+                    ReportListLineView(line: ReportListLine.parse(text, context: context), context: context)
+                } else {
+                    Text(MarkdownInline.attributed(text)).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .padding(.leading, CGFloat(min(depth, 4)) * 16)
             .fixedSize(horizontal: false, vertical: true)
@@ -119,12 +149,30 @@ private struct MarkdownBlockView: View {
         case .quote(let text):
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "text.quote").foregroundStyle(WorkLogTheme.muted).accessibilityHidden(true)
-                Text(inline(text)).lineSpacing(4)
+                Text(MarkdownInline.attributed(text)).lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        case .table(let header, let rows):
+            ScrollView(.horizontal) {
+                Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 8) {
+                    GridRow {
+                        ForEach(header.indices, id: \.self) { column in
+                            tableCell(header[column]).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+                        }
+                    }
+                    Divider()
+                    ForEach(rows.indices, id: \.self) { row in
+                        GridRow {
+                            ForEach(rows[row].indices, id: \.self) { tableCell(rows[row][$0]) }
+                        }
+                    }
+                }.padding(12)
+            }
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel("표")
         case .rule:
             Divider().padding(.vertical, 8)
         }
@@ -138,13 +186,56 @@ private struct MarkdownBlockView: View {
         }
     }
 
-    private func inline(_ source: String) -> AttributedString {
+    /// Cells wrap at a readable width instead of stretching one long line across the table.
+    private func tableCell(_ text: String) -> some View {
+        Text(MarkdownInline.attributed(text))
+            .frame(maxWidth: 320, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Inline Markdown shared by report bodies, weekly reports and evidence excerpts.
+enum MarkdownInline {
+    static func attributed(_ source: String) -> AttributedString {
         guard var text = try? AttributedString(markdown: source, options: .init(
             interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(source) }
         for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
             text[run.range].font = .system(size: 14, design: .monospaced)
         }
+        applyRemainingStrong(&text)
+        linkBareURLs(&text)
         return text
+    }
+
+    private static func applyRemainingStrong(_ text: inout AttributedString) {
+        for match in MarkdownEmphasis.unparsedStrong(in: String(text.characters)).reversed() {
+            func range(_ offsets: Range<Int>) -> Range<AttributedString.Index> {
+                text.index(text.startIndex, offsetByCharacters: offsets.lowerBound)
+                    ..< text.index(text.startIndex, offsetByCharacters: offsets.upperBound)
+            }
+            let full = range(match.full)
+            // Asterisks inside inline code are literal.
+            guard !text[full].runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true }) else { continue }
+            var inner = AttributedString(text[range(match.inner)])
+            for run in inner.runs {
+                inner[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(.stronglyEmphasized)
+            }
+            text.replaceSubrange(full, with: inner)
+        }
+    }
+
+    private static func linkBareURLs(_ text: inout AttributedString) {
+        let plain = String(text.characters)
+        guard plain.contains("://"),
+              let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
+        for match in detector.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
+            guard let url = match.url, ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                  let range = Range(match.range, in: plain), plain[range].contains("://") else { continue }
+            let start = text.index(text.startIndex, offsetByCharacters: plain.distance(from: plain.startIndex, to: range.lowerBound))
+            let end = text.index(start, offsetByCharacters: plain.distance(from: range.lowerBound, to: range.upperBound))
+            guard text[start..<end].runs.allSatisfy({ $0.link == nil }) else { continue }
+            text[start..<end].link = url
+        }
     }
 }
 #endif

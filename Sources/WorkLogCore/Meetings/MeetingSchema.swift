@@ -2,6 +2,19 @@ import Foundation
 
 /// WorkSchema가 등록하는 추가 migration. 기존 v1-v4 SQL은 변경하지 않는다.
 public enum MeetingSchema {
+    /// 회의 프리셋. 회의 원문과 분리된 양식이며 삭제해도 회의록에 영향이 없다.
+    public static let v14 = """
+    CREATE TABLE meeting_preset (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        content_json TEXT NOT NULL,
+        schedule_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_started_at TEXT
+    );
+    """
+
     public static let v11 = """
     ALTER TABLE meeting ADD COLUMN metadata_json TEXT;
     ALTER TABLE meeting_summary ADD COLUMN origin TEXT NOT NULL DEFAULT 'ai';

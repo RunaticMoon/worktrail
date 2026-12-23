@@ -80,6 +80,8 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
     public private(set) var statusMessage: String?
     public private(set) var evidence: [ReportEvidenceRow] = []
     public private(set) var sources: [FactSource] = []
+    /// 본문의 근거·업무 ID를 읽을 수 있는 내용으로 바꾸는 고정 자료.
+    public private(set) var readingContext = ReportReadingContext()
     public private(set) var findings: [ValidationFinding] = []
     public private(set) var usedFallback = false
     public private(set) var aiJobStatus: AIJobStatus?
@@ -483,6 +485,7 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
         let stale = try environment.reports.isStale(versionId: selected.id)
         proposal = nil
         version = selected; content = selected.content; evidence = rows; sources = facts?.sources ?? []; isStale = stale
+        readingContext = facts.map(ReportReadingContext.init(facts:)) ?? ReportReadingContext()
         usesOlderDraftRules = selected.generator == "deterministic" && facts.map {
             $0.family == .submission && SubmissionComposer.render(SubmissionComposer.compose($0)) != selected.content
         } ?? false
@@ -537,6 +540,7 @@ public struct SubmissionReviewSummary: Equatable, Sendable {
     private func clearPreview() {
         proposal = nil
         report = nil; versions = []; version = nil; content = ""; evidence = []; sources = []
+        readingContext = ReportReadingContext()
         submissionDraft = nil; includedSubmissionIds = []; submissionReview = nil
         findings = []; usedFallback = false; aiJobStatus = nil; isStale = false; usesOlderDraftRules = false
         pendingRegeneration = nil; statusMessage = nil

@@ -182,6 +182,18 @@ enum UITestFixture: String {
                 body: "오늘 진행 기록 \(index + 1): 긴 한국어 본문에서도 작업 결과와 다음 확인 항목을 읽을 수 있는지 확인합니다.\n추가 확인: 작은 창의 버튼과 줄바꿈.",
                 workDate: today)
             if index == 0 {
+                _ = try environment.tasks.addActivity(taskId: task.id, body: """
+                    ## 배포 검증 **“1차 통과”**했습니다
+                    - [x] `deploy.sh` 재시도 확인
+                    - [ ] 운영 문서 갱신
+
+                    | 환경 | 결과 |
+                    | --- | --- |
+                    | 스테이징 | **정상** |
+                    | 운영 | 대기 |
+
+                    참고: https://example.invalid/worklog/deploy
+                    """, workDate: today)
                 if let item = try environment.repo.checklistItems(taskId: task.id).first {
                     try environment.tasks.setChecklistItem(itemId: item.id, done: true, workDate: today)
                 }
@@ -206,6 +218,12 @@ enum UITestFixture: String {
         _ = try meetingService.create(title: "가짜 제품 회의 · 로컬 전사 검증", workDate: today,
             transcript: "다음 주 화요일에 회의록 기능을 검토하기로 했습니다. 화면 검증과 원문 보존을 확인합니다.",
             notes: "직접 메모: 실제 음성이 아닌 UI 검증용 데이터입니다.")
+        // 2026-10-10 is a Saturday and the fixture clock is 10:00, so the first preset is due.
+        let presets = MeetingPresetService(repo: environment.repo)
+        try presets.save(name: "주간 제품 회의", content: .init(participants: ["가짜 참석자"], agenda: "진행 상황 점검",
+            notes: "결정:\n할 일:"), schedule: .init(weekdays: [6], startMinute: 605))
+        try presets.save(name: "일대일 미팅", content: .init(
+            application: .init(bundleID: "dev.worklog.not-running", name: "가짜 회의 앱")))
         _ = try environment.tasks.captureMemo(body: "지난주 회의 메모\n실제로 수행한 내용과 다음 주 계획은 따로 표시하기로 했습니다.",
                                               workDate: prior, projectNames: [names[0]], tagNames: ["회의"])
         let candidates = try environment.plans.generateCandidates(weekStart: week)

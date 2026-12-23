@@ -236,7 +236,8 @@ import WorkLogCore
                 .id(item.latestVersion?.id)
         } else {
             MarkdownDocumentView(markdown: content, accessibilityIdentifier: "report-library-body",
-                accessibilityLabel: "리포트 본문, 읽기 전용")
+                accessibilityLabel: "리포트 본문, 읽기 전용",
+                context: item.latestVersion.map(model.readingContext(for:)))
                 .id(item.latestVersion?.id)
         }
     }

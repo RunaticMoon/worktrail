@@ -69,6 +69,7 @@ public struct ReportLibraryItem: Identifiable, Hashable, Sendable {
     /// 선택 항목의 표시 본문: latestVersion?.content (없으면 nil)
     public var selectedContent: String? { selectedItem?.latestVersion?.content }
     public private(set) var errorMessage: String?
+    @ObservationIgnored private var cachedContext: (versionId: String, context: ReportReadingContext)?
 
     @ObservationIgnored private let environment: AppEnvironment
 
@@ -112,6 +113,18 @@ public struct ReportLibraryItem: Identifiable, Hashable, Sendable {
     public func select(_ id: String?) {
         guard let id else { selectedId = nil; return }
         selectedId = items.contains { $0.id == id } ? id : nil
+    }
+
+    /// 표시 중인 버전의 고정 자료. 읽지 못하면 본문 원문을 그대로 보여 주도록 빈 값을 돌려준다.
+    public func readingContext(for version: ReportVersion) -> ReportReadingContext {
+        if let cachedContext, cachedContext.versionId == version.id { return cachedContext.context }
+        guard let snapshot = try? environment.repo.sourceSnapshot(id: version.sourceSnapshotId),
+              let facts = try? StableJSON.decode(ReportFacts.self, from: snapshot.frozenFactsJSON) else {
+            return ReportReadingContext()
+        }
+        let context = ReportReadingContext(facts: facts)
+        cachedContext = (version.id, context)
+        return context
     }
 
     // MARK: - 내부

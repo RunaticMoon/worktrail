@@ -34,6 +34,14 @@ enum MeetingEditorTab: String, CaseIterable, Identifiable {
     var shortcutHint: String { "⌘⌥" + String(shortcutCharacter) }
 }
 
+struct MeetingPresetEditorRequest: Identifiable {
+    /// nil creates a new preset.
+    let id: String?
+    var name = ""
+    var content = MeetingPresetContent()
+    var schedule: MeetingPresetSchedule?
+}
+
 struct MeetingTaskReview: Identifiable {
     let meetingID: String
     let revision: Int
@@ -97,6 +105,10 @@ struct MeetingTaskReview: Identifiable {
     private(set) var speakers: [MeetingSpeaker] = []
     private(set) var tracks: [MeetingAudioTrack] = []
     var viewedRunID: String?
+    private(set) var presets: [MeetingPreset] = []
+    var presetEditor: MeetingPresetEditorRequest?
+    var onPresetsChanged: (() -> Void)?
+    private var presetStartTask: Task<Void, Never>?
     private var audioTask: Task<Void, Never>?
     private var summaryTask: Task<Void, Never>?
     private var autosaveTask: Task<Void, Never>?
@@ -109,6 +121,7 @@ struct MeetingTaskReview: Identifiable {
         calendar = environment.calendar
         workDate = calendar.workDate(of: environment.options.clock.now())
         reload()
+        reloadPresets()
         if let pendingID = recorder.pendingMeetingID,
            let pending = try? service?.meeting(id: pendingID, includeDeleted: true) {
             load(pending)
@@ -175,6 +188,69 @@ struct MeetingTaskReview: Identifiable {
             showingDeleted = false; query = ""; load(meeting); reload()
         } catch { show(error) }
     }
+    // MARK: Presets
+
+    private var presetService: MeetingPresetService? { environment.map { MeetingPresetService(repo: $0.repo) } }
+    var canStartPreset: Bool {
+        presetStartTask == nil && !audio.isCapturing && !audio.isSavePending && !audio.models.isPreparing && !isImporting
+    }
+    func duePresets(at now: Date) -> [MeetingPreset] { MeetingPresetService.due(presets, at: now, calendar: calendar) }
+    var now: Date { environment?.options.clock.now() ?? .distantPast }
+
+    func reloadPresets() {
+        do { presets = try presetService?.presets() ?? [] }
+        catch { show(error) }
+    }
+    /// Creates today's meeting from the preset and starts recording into it in one step.
+    func startPreset(_ id: String) {
+        guard canStartPreset else {
+            message = audio.isCapturing ? "‘\(audio.meetingTitle)’ 녹음 중입니다. 중지한 뒤 프리셋으로 시작하세요."
+                : "진행 중인 음성 작업이 끝난 뒤 프리셋으로 시작하세요."
+            return
+        }
+        guard save(), let presetService else { return }
+        do {
+            let meeting = try presetService.createMeeting(presetID: id)
+            let application = presets.first { $0.id == id }?.content.application
+            showingDeleted = false; query = ""
+            filterProjectID = ""; filterTagID = ""; filterStart = nil; filterEnd = nil
+            load(meeting); reload(); reloadPresets()
+            editorTab = .transcript
+            presetStartTask = Task { [weak self] in
+                // A notification can launch the app while earlier recordings are still being recovered.
+                await self?.audio.waitForRecovery()
+                guard let self, !Task.isCancelled else { return }
+                presetStartTask = nil
+                guard audio.selectCapture(application: application) else {
+                    message = "‘\(application?.name ?? "회의 앱")’이 실행 중이 아니라 녹음을 시작하지 않았습니다. 앱을 연 뒤 녹음 설정에서 선택하고 ‘녹음 시작’을 누르세요."
+                    return
+                }
+                guard selected?.id != meeting.id || save(),
+                      let latest = try? service?.meeting(id: meeting.id) else { return }
+                audio.start(meeting: latest)
+            }
+        } catch { show(error) }
+    }
+    @discardableResult
+    func savePreset(id: String?, name: String, content: MeetingPresetContent, schedule: MeetingPresetSchedule?) throws -> Bool {
+        guard let presetService else { return false }
+        try presetService.save(id: id, name: name, content: content, schedule: schedule)
+        reloadPresets(); onPresetsChanged?()
+        return true
+    }
+    func deletePreset(_ id: String) {
+        do { try presetService?.delete(id: id); reloadPresets(); onPresetsChanged?() }
+        catch { show(error) }
+    }
+    /// Reuses the open meeting's title, classification, participants and agenda; notes, transcript and summary are never copied.
+    func makePresetFromSelected() {
+        guard save(), let selected else { return }
+        let metadata = selected.metadata ?? MeetingMetadata()
+        presetEditor = MeetingPresetEditorRequest(id: nil, name: selected.title,
+            content: MeetingPresetContent(projectIDs: metadata.projectIDs, tagIDs: metadata.tagIDs,
+                participants: metadata.participants, agenda: metadata.agenda), schedule: nil)
+    }
+
     func select(_ id: String) {
         guard selected?.id != id, save() else { return }
         do { if let meeting = try service?.meeting(id: id, includeDeleted: true) { load(meeting) } }
@@ -411,12 +487,13 @@ struct MeetingTaskReview: Identifiable {
         return save()
     }
     func shutdownAudio() async -> Bool {
+        presetStartTask?.cancel()
         audioTask?.cancel()
         await audioTask?.value
         return await audio.shutdown()
     }
     func detach() {
-        leaveScreen(); audioTask?.cancel(); summaryTask?.cancel(); audio.models.cancel()
+        leaveScreen(); presetStartTask?.cancel(); audioTask?.cancel(); summaryTask?.cancel(); audio.models.cancel()
         if audio.isCapturing { audio.stop() }
         audio.cancelFinalization()
         service = nil; environment = nil
