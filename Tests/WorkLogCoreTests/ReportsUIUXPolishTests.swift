@@ -158,9 +158,12 @@ final class ReportsUIUXPolishTests: XCTestCase {
         XCTAssertTrue(screen.contains("guard !isPreparingScreen, !model.isGenerating, !model.hasChanges else { return }"))
         XCTAssertTrue(screen.contains("private var familyTransitionNotice: some View"))
         XCTAssertTrue(screen.contains("weeklyReportTargetDate()"))
+        XCTAssertTrue(screen.contains(".worklogHelp(weeklyReportHelp)"))
         XCTAssertTrue(screen.contains("return calendar.adding(days: 7, to: weekStart)"),
                       "주간보고의 실적 주(직전 주)와 성과자료 주간 기간이 같은 보고 주로 이어져야 한다")
         XCTAssertTrue(screen.contains("이 기간을 지난주 실적으로 다루는 주간보고 보기"))
+        XCTAssertTrue(screen.contains("이 기간 시작일이 속한 주의 주간보고 보기"),
+                      "월간·분기·평가 기간 전환은 시작일이 속한 주만 연결됨을 안내한다")
         XCTAssertTrue(screen.contains("지난주 실적 기간의 성과자료 보기"))
         XCTAssertGreaterThanOrEqual(screen.components(separatedBy: "guard !worklogHasMarkedText").count - 1, 2,
                                     "저장·미리보기 전환이 IME 조합 중 확정되지 않아야 한다")
@@ -202,7 +205,6 @@ final class ReportsUIUXPolishTests: XCTestCase {
 
     func testReportEmptyStatesAndFeedbackGiveClearNextActions() throws {
         let screen = try source("Sources/WorkLogApp/ReportsScreen.swift")
-        let library = try source("Sources/WorkLogApp/ReportLibraryScreen.swift")
         let evidence = try source("Sources/WorkLogApp/ReportEvidenceViews.swift")
         let diff = try source("Sources/WorkLogApp/ReportDiffView.swift")
 

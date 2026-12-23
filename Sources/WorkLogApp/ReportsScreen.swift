@@ -847,7 +847,7 @@ private struct ReportWorkspace: View {
             let targetDate = weeklyReportTargetDate()
             Button("주간보고 보기") { openOtherFamily(.submission, targetDate) }
                 .disabled(selectionLocked || isPreparingScreen)
-                .worklogHelp("이 기간을 지난주 실적으로 다루는 주간보고 보기 · 성과자료와 별도 리포트입니다")
+                .worklogHelp(weeklyReportHelp)
         }
     }
     @ViewBuilder private var performanceStepButtons: some View {
@@ -886,6 +886,15 @@ private struct ReportWorkspace: View {
                 .disabled(selectionLocked || isPreparingScreen || isCurrentPeriod)
                 .worklogHelp("오늘이 속한 \(periodTitle(model.periodType)) 기간 보기")
         }
+    }
+    /// 주간보고의 실적 기간은 보고 주의 직전 주다. 일간·주간은 선택 기간이 한 주 안에 들어가고,
+    /// 월간 이상은 시작일이 속한 주만 연결되므로 안내도 그에 맞게 구분한다.
+    private var weeklyReportHelp: String {
+        let singleWeek = model.evaluationPeriodId == nil
+            && (model.periodType == .daily || model.periodType == .weekly)
+        return singleWeek
+            ? "이 기간을 지난주 실적으로 다루는 주간보고 보기 · 성과자료와 별도 리포트입니다"
+            : "이 기간 시작일이 속한 주의 주간보고 보기 · 성과자료와 별도 리포트입니다"
     }
     /// 주간보고의 실적 기간은 보고 주의 직전 주다. 선택한 기간을 실적으로 다루는 보고 주를 계산한다.
     private func weeklyReportTargetDate() -> WorkDate {

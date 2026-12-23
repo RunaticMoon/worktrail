@@ -156,8 +156,10 @@ final class CaptureSearchUIUXPolishTests: XCTestCase {
         XCTAssertTrue(capture.contains("Button(\"사용할 수 없는 프로젝트·태그 선택 해제\", action: clear)"))
         XCTAssertTrue(capture.contains("if session.recoveredKinds.contains(session.tab) {\n            saveState.recoveryBlocked = true"),
                       "저장 시 복구 초안이면 실패 재시도 대신 이어 쓰기 안내를 보여준다")
-        XCTAssertEqual(capture.components(separatedBy: ".worklogHelp(\"선택하고 바로 내용 입력\"").count - 1, 1,
-                       "업무 행에 중복 툴팁이 남지 않는다")
+        XCTAssertEqual(capture.components(separatedBy: ".worklogHelp(\"\\(title) · 선택하고 바로 내용 입력\"").count - 1, 1,
+                       "업무 행은 제목과 선택 안내를 하나의 툴팁으로 결합한다")
+        XCTAssertFalse(capture.contains(".help(title)"),
+                       "업무 행에 .help와 .worklogHelp를 겹쳐 제목 툴팁이 가려지면 안 된다")
     }
 
     /// 검색 결과에서 Secret 제목 → key 목록 단계의 데이터 흐름.

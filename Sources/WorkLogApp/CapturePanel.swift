@@ -1173,8 +1173,7 @@ extension View {
         }
         .accessibilityValue(highlighted == key ? "선택됨" : "")
         .accessibilityHint("선택하고 바로 내용 입력")
-        .help(title)
-        .worklogHelp("선택하고 바로 내용 입력", keys: "↑↓ 선택 · Return 입력")
+        .worklogHelp("\(title) · 선택하고 바로 내용 입력", keys: "↑↓ 선택 · Return 입력")
         .id(key)
     }
 
