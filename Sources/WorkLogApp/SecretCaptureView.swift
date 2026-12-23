@@ -28,7 +28,9 @@ import WorkLogCore
                 StatusBadge(label: model.isLocked ? "잠김" : "잠금 해제됨",
                             systemImage: model.isLocked ? "lock.fill" : "lock.open", tone: .neutral)
                 Spacer()
-                if model.isUnlocking { ProgressView().controlSize(.small) }
+                if model.isUnlocking {
+                    ProgressView().controlSize(.small).accessibilityLabel("Secret 잠금 해제 중")
+                }
                 if !model.isLocked {
                     Button("지금 잠금") { model.lock() }
                         .captureFocus("secretLock", order: Int.max - 200, action: { model.lock() })
@@ -41,7 +43,9 @@ import WorkLogCore
             if let message = model.message { InlineNotice(message: message) }
             if model.isLocked {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Secret 입력은 기기 인증 후 사용할 수 있습니다.").foregroundStyle(.secondary)
+                    Text("Secret 입력은 기기 인증 후 사용할 수 있습니다.")
+                        .foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("잠금 해제", action: unlock)
                         .buttonStyle(.borderedProminent)
                         .captureFocus("secretUnlock", order: 100, action: unlock)
@@ -50,15 +54,21 @@ import WorkLogCore
             } else if !model.canEdit(from: .capture) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("메인 창에서 편집 중입니다.")
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("메인 창의 Secret 화면을 나간 뒤 다시 시도하세요. 초안은 보존됩니다.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("다시 시도") { prepareEditor() }
                         .captureFocus("secretRetry", order: 100, action: prepareEditor)
+                        .worklogHelp("메인 창에서 편집을 마친 뒤 Secret 입력 다시 시도")
                 }
             } else if phase == .draftChoice {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("저장하지 않은 Secret 초안이 있습니다.")
-                    Text("이어서 편집하거나 초안을 버리고 새 항목을 입력하세요.").foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("이어서 편집하거나 초안을 버리고 새 항목을 입력하세요.")
+                        .foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 8) {
                         Button("이어서 편집", action: continueDraft)
                             .buttonStyle(.borderedProminent)
@@ -83,7 +93,9 @@ import WorkLogCore
                 Spacer(minLength: 0)
             }
             Text("⌃Tab / ⌃⇧Tab 유형 · Tab / ⇧Tab 이동 · ⌘E 제목 · Esc 초안 보존")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Control Tab 다음 유형, Control Shift Tab 이전 유형. Tab 다음, Shift Tab 이전 항목. Command E 제목, Escape 초안 보존.")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .buttonStyle(.bordered)

@@ -37,23 +37,29 @@ struct SearchSecretSelection {
     @Binding var selection: SearchSecretSelection
     let onBack: () -> Void
     var onOpenSecrets: (() -> Void)?
+    @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var rowFocus: String?
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Text(model.title).font(.headline)
-                        Spacer()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 8)
                         Button("검색 결과로 돌아가기", action: onBack)
+                            .fixedSize()
                             .worklogHelp("검색 결과로 돌아가기", keys: "Esc · ⌘←")
                     }
                     Label("Secret은 AI로 보내지 않습니다", systemImage: "lock.fill")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .accessibilityLabel("Secret은 AI로 보내지 않습니다")
                     Text("↑↓ 선택 · Return 값 복사 · ⌘E Secret 화면 · Esc 또는 ⌘← 검색 결과로 돌아가기")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("위아래로 선택, Return 값 복사, Command E Secret 화면, Escape 또는 Command 왼쪽 화살표로 검색 결과로 돌아가기")
                     if model.rows.isEmpty {
                         StateView(kind: .empty, title: "저장된 key가 없습니다", detail: "Secret 화면에서 항목을 편집할 수 있습니다.")
                     }
@@ -63,7 +69,9 @@ struct SearchSecretSelection {
                             copySelection()
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(row.key).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(row.key).font(.body)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 MaskedValueText()
                                 Image(systemName: "doc.on.doc").accessibilityHidden(true)
                             }
@@ -73,8 +81,10 @@ struct SearchSecretSelection {
                                 in: RoundedRectangle(cornerRadius: 8))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(selection.selectedRowId == row.id ? WorkLogTheme.accent : WorkLogTheme.border,
-                                        lineWidth: selection.selectedRowId == row.id ? 2 : 1)
+                                    .strokeBorder(selection.selectedRowId == row.id
+                                        ? (contrast == .increased ? WorkLogTheme.text : WorkLogTheme.accent)
+                                        : WorkLogTheme.outlineColor(for: contrast),
+                                        lineWidth: selection.selectedRowId == row.id ? 2 : WorkLogTheme.outlineWidth(for: contrast))
                             }
                         }
                         .buttonStyle(.plain).focusable().focused($rowFocus, equals: row.id)

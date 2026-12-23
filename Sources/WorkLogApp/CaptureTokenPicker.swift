@@ -76,7 +76,9 @@ import WorkLogCore
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("\(title) 선택").font(.headline)
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
                 Button("닫기") { isPresented = false }
                     .worklogHelp("선택 목록 닫기", keys: "Esc")
             }
@@ -112,9 +114,11 @@ import WorkLogCore
             }
             Text("↑↓ 이동 · Return 선택 · Esc 닫기")
                 .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("위아래로 이동, Return 선택, Escape로 닫기")
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
         .foregroundStyle(WorkLogTheme.text)
         .tint(WorkLogTheme.accent)
         .buttonStyle(.bordered)
@@ -159,6 +163,7 @@ import WorkLogCore
         .buttonStyle(.plain)
         .focusable()
         .focused($rowFocus, equals: option.id)
+        .accessibilityLabel(Text(option.isNew ? "‘\(option.name)’ 새로 만들기" : option.name))
         .accessibilityValue(selected ? "강조됨" : "")
         .worklogHelp(option.isNew ? "\(title) 만들고 선택" : "\(title) 선택", keys: "Return")
         .id(option.id)
