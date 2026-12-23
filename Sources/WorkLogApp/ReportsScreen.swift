@@ -93,11 +93,7 @@ private struct ReportWorkspace: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                        Text(isWeekly ? "팀 제출용" : "성과평가용 상세 기록")
-                            .font(.callout).foregroundStyle(WorkLogTheme.muted)
-                    }
+                    ScreenHeader(title: title, purpose: isWeekly ? "팀 제출용" : "성과평가용 상세 기록")
                     if model.family == family {
                         if isWeekly { submissionControls } else { performanceControls }
                         if let version = model.version {
@@ -110,7 +106,10 @@ private struct ReportWorkspace: View {
                                 }
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack(spacing: 12) { versionControls(version) }
-                                    HStack(spacing: 8) { reportActions; topGenerationButton }
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 8) { reportActions; topGenerationButton }
+                                        VStack(alignment: .leading, spacing: 8) { reportActions; topGenerationButton }
+                                    }
                                 }
                             }
                             if let hint = model.nextActionHint {
@@ -139,8 +138,9 @@ private struct ReportWorkspace: View {
                             }
                             if model.isGenerating {
                                 HStack(spacing: 8) {
-                                    ProgressView().controlSize(.small)
+                                    ProgressView().controlSize(.small).accessibilityHidden(true)
                                     Text("보고서 초안 생성 중…").font(.callout)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                             // Unconfirmed plans and remaining questions stay visible (collapsed) before the body.
@@ -350,6 +350,8 @@ private struct ReportWorkspace: View {
                 HStack(spacing: 16) { submissionSelection }
                 VStack(alignment: .leading, spacing: 8) { submissionSelection }
             }
+            // Keep the saved-report range on its own row so dates never truncate at 960pt.
+            reportHistory
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 16) { submissionRanges }
                 VStack(alignment: .leading, spacing: 4) { submissionRanges }
@@ -384,11 +386,10 @@ private struct ReportWorkspace: View {
                 .disabled(selectionLocked || isPreparingScreen || model.isCurrentSubmissionWeek)
                 .worklogHelp("이번 주 주간보고로 돌아가기")
         }
-        reportHistory
         if onOpenOtherFamily != nil {
             Button("성과자료 보기") { openOtherFamily(.performance, model.submissionPeriods.previous.start) }
                 .disabled(selectionLocked || isPreparingScreen)
-                .worklogHelp("같은 기간의 성과자료 보기 · 주간보고와 별도 리포트입니다")
+                .worklogHelp("지난주 실적 기간의 성과자료 보기 · 주간보고와 별도 리포트입니다")
         }
     }
     private func moveSubmissionWeek(by weeks: Int) {
@@ -406,9 +407,11 @@ private struct ReportWorkspace: View {
     @ViewBuilder private var submissionRanges: some View {
         Text("실적 \(KoreanDateLabel.range(model.submissionPeriods.previous, calendar: calendar, includeYear: true))")
             .font(.caption).foregroundStyle(WorkLogTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
             .help("지난주 실제 활동과 일요일 종료 상태")
         Text("계획 \(KoreanDateLabel.range(model.submissionPeriods.plan, calendar: calendar, includeYear: true))")
             .font(.caption).foregroundStyle(WorkLogTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
             .help("사용자가 확정한 이번 주 계획 · 착수나 완료와 별개")
     }
 
@@ -470,6 +473,7 @@ private struct ReportWorkspace: View {
                 if model.hasChanges {
                     Label("저장하지 않은 변경 · 저장 후 확정할 수 있습니다", systemImage: "pencil.circle")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 // Copy and confirm feedback sits above the body so it stays visible without scrolling.
                 if let status = model.statusMessage {
@@ -501,6 +505,7 @@ private struct ReportWorkspace: View {
                 }
                 if let reason = model.readOnlyReason {
                     Label(reason, systemImage: "lock").font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.isStale { staleBanner }
             } else if !model.isGenerating && model.errorMessage == nil {
@@ -508,6 +513,7 @@ private struct ReportWorkspace: View {
                     Text("이 기간에 저장한 보고서가 없습니다.").font(.body.weight(.medium))
                     Text(isWeekly ? "지난주 기록과 이번 주 확정 계획으로 초안을 준비합니다." : "기간을 선택하고 아래에서 초안을 만드세요.")
                         .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("초안 만들기") { generate() }
                         .buttonStyle(.borderedProminent)
                         .disabled(selectionLocked || model.pendingRegeneration != nil)
@@ -548,9 +554,16 @@ private struct ReportWorkspace: View {
 
     @ViewBuilder private var reportPreview: some View {
         if model.content.isEmpty {
-            Text("본문이 비어 있습니다.")
-                .font(.system(size: 14)).foregroundStyle(WorkLogTheme.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("본문이 비어 있습니다.")
+                    .font(.system(size: 14)).foregroundStyle(WorkLogTheme.muted)
+                if model.canEdit {
+                    Text("편집(⌘E)으로 내용을 추가하거나 아래에서 새 초안을 만들 수 있습니다.")
+                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if isWeekly {
             VStack(alignment: .leading, spacing: 12) {
                 if previewMode == .preview {
@@ -570,7 +583,7 @@ private struct ReportWorkspace: View {
             }
         } else {
             MarkdownDocumentView(markdown: model.content, accessibilityIdentifier: "performance-report-body",
-                                 context: model.readingContext)
+                                 context: model.readingContext, calendar: calendar)
                 .id(model.version?.id)
         }
     }
@@ -582,7 +595,11 @@ private struct ReportWorkspace: View {
                 model.selectVersion($0)
             })) {
                 ForEach(model.versions) { row in Text("v\(row.version) · \(stateTitle(row.state))").tag(row.id) }
-            }.frame(width: 150).disabled(selectionLocked)
+            }
+            .frame(minWidth: 150, idealWidth: 180, maxWidth: 240)
+            .disabled(selectionLocked)
+            .accessibilityLabel("보고서 버전")
+            .worklogHelp("저장한 버전 선택 · 이전 버전과 확정본은 보존됩니다")
             versionBadge(version.state)
         }
     }
@@ -681,12 +698,14 @@ private struct ReportWorkspace: View {
                 }
             }
             Text("현재 본문은 유지됩니다. 닫아도 새 초안은 버전 목록에 남습니다.").font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { pendingActions }
                 VStack(alignment: .leading, spacing: 8) { pendingActions }
             }
             if model.hasChanges {
                 Text("새 초안을 적용하려면 현재 편집 내용을 먼저 저장하거나 되돌리세요.").font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if comparisonExpanded { ReportDiffView(pendingDiff: diff) }
         }.frame(maxWidth: .infinity, alignment: .leading).worklogCard()
@@ -764,7 +783,11 @@ private struct ReportWorkspace: View {
                 ForEach(model.visibleReports) { report in
                     Text("\(periodTitle(report.periodType)) · \(KoreanDateLabel.range(report.range, calendar: calendar))").tag(report.id)
                 }
-            }.frame(maxWidth: 360).disabled(selectionLocked).worklogHelp("이전 기간의 보고서 선택")
+            }
+            .frame(minWidth: 240, idealWidth: 300, maxWidth: 380)
+            .disabled(selectionLocked)
+            .worklogHelp("이전 기간의 보고서 선택")
+            .accessibilityLabel("저장한 보고서 선택")
         }
     }
 
@@ -798,40 +821,16 @@ private struct ReportWorkspace: View {
                 Text(periodTitle(type)).tag(type)
             }
             Text("평가 기간").tag(PeriodType.yearly).disabled(model.evaluationPeriods.isEmpty)
-        }.frame(width: 160).disabled(selectionLocked)
+        }
+        .frame(minWidth: 150, idealWidth: 170, maxWidth: 240)
+        .disabled(selectionLocked)
+        .worklogHelp("성과자료 기간 유형 선택")
         if model.evaluationPeriodId == nil {
-            HStack(spacing: 8) {
-                Button { movePerformancePeriod(by: -1) } label: {
-                    Label("이전", systemImage: "chevron.left")
-                }
-                .labelStyle(.iconOnly)
-                .accessibilityLabel("이전 기간")
-                .worklogHelp("이전 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘[")
-                .disabled(selectionLocked || isPreparingScreen)
-                WorkDatePicker(title: "기준일", value: $model.performanceDate, calendar: calendar)
-                    .disabled(selectionLocked || isPreparingScreen)
-                Button { movePerformancePeriod(by: 1) } label: {
-                    Label("다음", systemImage: "chevron.right")
-                }
-                .labelStyle(.iconOnly)
-                .accessibilityLabel("다음 기간")
-                .worklogHelp("다음 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘]")
-                .disabled(selectionLocked || isPreparingScreen)
-                if model.periodType == .daily {
-                    let yesterday = calendar.adding(days: -1, to: model.today)
-                    Button("어제") { selectPerformanceYesterday() }
-                        .disabled(selectionLocked || isPreparingScreen || model.performanceDate == yesterday)
-                        .worklogHelp("어제 하루 성과자료 보기")
-                    Button("오늘") { selectPerformanceToday() }
-                        .disabled(selectionLocked || isPreparingScreen || model.performanceDate == model.today)
-                        .worklogHelp("오늘 하루 성과자료 보기")
-                } else {
-                    let periods = Periods(calendar: calendar)
-                    let isCurrentPeriod = periods.periodKey(model.periodType, containing: model.performanceDate)
-                        == periods.periodKey(model.periodType, containing: model.today)
-                    Button("이번 기간") { selectPerformanceToday() }
-                        .disabled(selectionLocked || isPreparingScreen || isCurrentPeriod)
-                        .worklogHelp("오늘이 속한 \(periodTitle(model.periodType)) 기간 보기")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { performanceStepButtons; performancePresetButtons }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { performanceStepButtons }
+                    HStack(spacing: 8) { performancePresetButtons }
                 }
             }
         } else {
@@ -839,20 +838,66 @@ private struct ReportWorkspace: View {
                 ForEach(model.evaluationPeriods) { period in
                     Text(KoreanDateLabel.range(period.range, calendar: calendar)).tag(Optional(period.id))
                 }
-            }.frame(maxWidth: 360).disabled(selectionLocked)
+            }
+            .frame(minWidth: 200, idealWidth: 280, maxWidth: 380)
+            .disabled(selectionLocked)
+            .worklogHelp("저장한 평가 기간 선택")
         }
         if onOpenOtherFamily != nil {
-            let targetDate: WorkDate = {
-                if let evaluationId = model.evaluationPeriodId,
-                   let period = model.evaluationPeriods.first(where: { $0.id == evaluationId }) {
-                    return period.range.start
-                }
-                return model.report?.range.start ?? model.performanceDate
-            }()
+            let targetDate = weeklyReportTargetDate()
             Button("주간보고 보기") { openOtherFamily(.submission, targetDate) }
                 .disabled(selectionLocked || isPreparingScreen)
-                .worklogHelp("선택한 기간 시작일이 속한 주의 주간보고 보기 · 성과자료와 별도 리포트입니다")
+                .worklogHelp("이 기간을 지난주 실적으로 다루는 주간보고 보기 · 성과자료와 별도 리포트입니다")
         }
+    }
+    @ViewBuilder private var performanceStepButtons: some View {
+        Button { movePerformancePeriod(by: -1) } label: {
+            Label("이전", systemImage: "chevron.left")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityLabel("이전 기간")
+        .worklogHelp("이전 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘[")
+        .disabled(selectionLocked || isPreparingScreen)
+        WorkDatePicker(title: "기준일", value: $model.performanceDate, calendar: calendar)
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(selectionLocked || isPreparingScreen)
+        Button { movePerformancePeriod(by: 1) } label: {
+            Label("다음", systemImage: "chevron.right")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityLabel("다음 기간")
+        .worklogHelp("다음 \(periodTitle(model.periodType)) 기간 보기", keys: "⌘]")
+        .disabled(selectionLocked || isPreparingScreen)
+    }
+    @ViewBuilder private var performancePresetButtons: some View {
+        if model.periodType == .daily {
+            let yesterday = calendar.adding(days: -1, to: model.today)
+            Button("어제") { selectPerformanceYesterday() }
+                .disabled(selectionLocked || isPreparingScreen || model.performanceDate == yesterday)
+                .worklogHelp("어제 하루 성과자료 보기")
+            Button("오늘") { selectPerformanceToday() }
+                .disabled(selectionLocked || isPreparingScreen || model.performanceDate == model.today)
+                .worklogHelp("오늘 하루 성과자료 보기")
+        } else {
+            let periods = Periods(calendar: calendar)
+            let isCurrentPeriod = periods.periodKey(model.periodType, containing: model.performanceDate)
+                == periods.periodKey(model.periodType, containing: model.today)
+            Button("이번 기간") { selectPerformanceToday() }
+                .disabled(selectionLocked || isPreparingScreen || isCurrentPeriod)
+                .worklogHelp("오늘이 속한 \(periodTitle(model.periodType)) 기간 보기")
+        }
+    }
+    /// 주간보고의 실적 기간은 보고 주의 직전 주다. 선택한 기간을 실적으로 다루는 보고 주를 계산한다.
+    private func weeklyReportTargetDate() -> WorkDate {
+        let date: WorkDate
+        if let evaluationId = model.evaluationPeriodId,
+           let period = model.evaluationPeriods.first(where: { $0.id == evaluationId }) {
+            date = period.range.start
+        } else {
+            date = model.report?.range.start ?? model.performanceDate
+        }
+        let weekStart = Periods(calendar: calendar).weekStart(containing: date)
+        return calendar.adding(days: 7, to: weekStart)
     }
     private func movePerformancePeriod(by offset: Int) {
         model.movePerformancePeriod(by: offset)
@@ -869,24 +914,30 @@ private struct ReportWorkspace: View {
     private var evaluationDisclosure: some View {
         Button("평가 기간 만들기") { evaluationPresented.toggle() }
             .disabled(selectionLocked)
+            .worklogHelp("새 평가 기간을 제안하고 저장")
             .popover(isPresented: $evaluationPresented, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("새 평가 기간").font(.headline)
+                        Text("새 평가 기간").font(.headline).accessibilityAddTraits(.isHeader)
                         Spacer()
                         Button("닫기") { evaluationPresented = false }
+                            .worklogHelp("새 평가 기간 입력 닫기")
                     }
                     evaluationForm
-                }.padding(16).frame(width: 420)
+                }
+                .padding(16)
+                .frame(minWidth: 320, idealWidth: 420, maxWidth: 560)
             }
     }
     @State private var evaluationPresented = false
     private var evaluationForm: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("직전 확정 평가 기간 다음 날부터", isOn: $model.deriveEvaluationStart)
+                .fixedSize(horizontal: false, vertical: true)
             if !model.deriveEvaluationStart { WorkDatePicker(title: "평가 시작일", value: $model.evaluationStart, calendar: calendar) }
             WorkDatePicker(title: "평가 종료일 (포함)", value: $model.evaluationEnd, calendar: calendar)
             Button("기간 제안 확인") { retryAction = .propose; model.proposeEvaluation() }
+                .worklogHelp("입력한 기간의 유효성과 경계 확인")
             if let proposal = model.proposal {
                 ReportRangeLabel(title: "제안 기간", range: proposal.range, calendar: calendar)
                 ForEach(proposal.warnings, id: \.self) { InlineNotice(message: $0) }
@@ -895,6 +946,7 @@ private struct ReportWorkspace: View {
                     model.createEvaluation()
                     if model.errorMessage == nil { evaluationPresented = false }
                 }
+                .worklogHelp("제안한 평가 기간을 저장하고 성과자료에서 선택")
             }
             if let error = model.errorMessage {
                 Label {
@@ -906,6 +958,7 @@ private struct ReportWorkspace: View {
                 }
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("평가 기간 오류: \(error)")
             }
         }.disabled(selectionLocked)
     }

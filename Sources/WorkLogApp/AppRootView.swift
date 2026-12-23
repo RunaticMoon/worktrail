@@ -322,7 +322,7 @@ struct AppRootView: View {
             }
         case .reportLibrary:
             if let library = controller.reportLibrary {
-                ReportLibraryScreen(model: library,
+                ReportLibraryScreen(model: library, calendar: environment.calendar,
                     onOpen: { controller.openLibraryReport($0) },
                     onCreate: { controller.openReportCreation(family: $0, periodType: library.periodType) })
             }

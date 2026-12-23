@@ -8,13 +8,16 @@ import WorkLogCore
     private let identifier: String
     private let bodyLabel: String
     private let context: ReportReadingContext?
+    private let calendar: WorkCalendar
     @StateObject private var document: ParsedDocumentState<[MarkdownDocumentBlock]>
     @State private var mode: DocumentDisplayMode = .preview
 
     init(markdown: String, accessibilityIdentifier: String? = nil,
-         accessibilityLabel: String = "Markdown 본문, 읽기 전용", context: ReportReadingContext? = nil) {
+         accessibilityLabel: String = "Markdown 본문, 읽기 전용",
+         context: ReportReadingContext? = nil, calendar: WorkCalendar = WorkCalendar()) {
         self.markdown = markdown
         self.context = context
+        self.calendar = calendar
         self.identifier = accessibilityIdentifier ?? "markdown-document"
         self.bodyLabel = accessibilityLabel
         // StateObject's autoclosure parses only when this view identity is first installed.
@@ -29,7 +32,7 @@ import WorkLogCore
             } else if mode == .preview {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(document.value.indices, id: \.self) { index in
-                        MarkdownBlockView(block: document.value[index], context: context)
+                        MarkdownBlockView(block: document.value[index], context: context, calendar: calendar)
                     }
                 }
                 .textSelection(.enabled)
@@ -106,6 +109,7 @@ struct MarkdownBlockView: View {
     let block: MarkdownDocumentBlock
     /// Present for performance reports: internal evidence and task IDs become readable controls.
     var context: ReportReadingContext? = nil
+    var calendar: WorkCalendar = WorkCalendar()
     var isExcerpt = false
 
     @ViewBuilder var body: some View {
@@ -124,7 +128,8 @@ struct MarkdownBlockView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(marker).monospacedDigit().foregroundStyle(WorkLogTheme.muted)
                 if let context {
-                    ReportListLineView(line: ReportListLine.parse(text, context: context), context: context)
+                    ReportListLineView(line: ReportListLine.parse(text, context: context), context: context,
+                                       calendar: calendar)
                 } else {
                     Text(MarkdownInline.attributed(text)).frame(maxWidth: .infinity, alignment: .leading)
                 }

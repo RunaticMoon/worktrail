@@ -6,6 +6,7 @@ import WorkLogCore
 struct ReportListLineView: View {
     let line: ReportListLine
     let context: ReportReadingContext
+    let calendar: WorkCalendar
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -13,7 +14,9 @@ struct ReportListLineView: View {
                 .lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-            if !line.evidenceIDs.isEmpty { ReportEvidenceButton(ids: line.evidenceIDs, context: context) }
+            if !line.evidenceIDs.isEmpty {
+                ReportEvidenceButton(ids: line.evidenceIDs, context: context, calendar: calendar)
+            }
         }
     }
 
@@ -26,7 +29,8 @@ struct ReportListLineView: View {
             text.append(suffix)
         }
         if let date = line.date {
-            var prefix = AttributedString("\(date.month)/\(date.day)  ")
+            let label = KoreanDateLabel.monthDayWeekday(date, calendar: calendar, includeYear: false)
+            var prefix = AttributedString("\(label)  ")
             prefix.foregroundColor = WorkLogTheme.muted
             text = prefix + text
         }
@@ -37,6 +41,7 @@ struct ReportListLineView: View {
 private struct ReportEvidenceButton: View {
     let ids: [String]
     let context: ReportReadingContext
+    let calendar: WorkCalendar
     @State private var isPresented = false
 
     var body: some View {
@@ -45,11 +50,13 @@ private struct ReportEvidenceButton: View {
         }
         .buttonStyle(.borderless)
         .worklogHelp("이 문장의 근거 원문 보기")
+        .accessibilityHint("이 문장의 근거 원문을 팝오버로 표시합니다")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             ScrollView {
-                ReportEvidenceList(ids: ids, context: context, calendar: WorkCalendar()).padding(16)
+                ReportEvidenceList(ids: ids, context: context, calendar: calendar).padding(16)
             }
-            .frame(width: 460).frame(maxHeight: 420)
+            .frame(minWidth: 360, idealWidth: 460, maxWidth: 560,
+                   minHeight: 240, idealHeight: 360, maxHeight: 480)
         }
     }
 

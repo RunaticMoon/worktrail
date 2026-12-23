@@ -6,6 +6,7 @@ import WorkLogCore
 /// Read-only browsing; report creation and editing remain in the existing editors.
 @MainActor struct ReportLibraryScreen: View {
     @Bindable var model: ReportLibraryModel
+    let calendar: WorkCalendar
     let onOpen: (String) -> Void
     let onCreate: (ReportFamily) -> Void
     @Environment(\.worklogContentAutofocus) private var contentAutofocus
@@ -133,7 +134,7 @@ import WorkLogCore
                 List(selection: selection) {
                     ForEach(model.items) { item in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(item.periodLabel).font(.body.weight(.medium))
+                            Text(displayPeriodLabel(item)).font(.body.weight(.medium))
                                 .fixedSize(horizontal: false, vertical: true)
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 8) { rowMetadata(item) }
@@ -169,24 +170,61 @@ import WorkLogCore
                 .onChange(of: model.selectedId) { _, id in if let id { proxy.scrollTo(id) } }
             }
             Text("↑↓ 선택 · Return 편집 화면에서 열기")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("위아래 화살표로 선택, Return으로 편집 화면에서 열기")
         }
     }
 
     private func rowAccessibilityLabel(_ item: ReportLibraryItem) -> String {
-        let base = "\(item.periodLabel), \(item.familyLabel), \(item.stateLabel), \(item.versionCount)개 버전"
+        let base = "\(displayPeriodLabel(item)), \(item.familyLabel), \(item.stateLabel), \(item.versionCount)개 버전"
         if let confirmed = item.confirmedVersion, item.latestVersion?.state != .confirmed {
             return base + ", 확정 v\(confirmed.version)"
         }
         return base
     }
 
+    /// 저장된 리포트의 기간을 화면의 다른 보고서 화면과 같은 한국어 날짜 형식으로 보여준다.
+    private func displayPeriodLabel(_ item: ReportLibraryItem) -> String {
+        let range = item.report.range
+        switch item.report.periodType {
+        case .daily:
+            return KoreanDateLabel.monthDayWeekday(range.start, calendar: calendar, includeYear: true)
+        case .weekly:
+            return KoreanDateLabel.range(range, calendar: calendar, includeYear: true)
+        case .monthly:
+            return "\(range.start.year)년 \(range.start.month)월"
+        case .quarterly:
+            return "\(range.start.year)년 \(((range.start.month - 1) / 3) + 1)분기"
+        case .yearly:
+            return "평가 기간 \(KoreanDateLabel.range(range, calendar: calendar, includeYear: true))"
+        }
+    }
+
+    private func stateSymbol(_ state: ReportVersionState?) -> String {
+        switch state {
+        case .draft: return "doc.text"
+        case .edited: return "pencil.circle"
+        case .confirmed: return "checkmark.seal"
+        case .superseded: return "clock.arrow.circlepath"
+        case nil: return "doc.text"
+        }
+    }
+
+    private func stateTone(_ state: ReportVersionState?) -> StatusTone {
+        switch state {
+        case .draft: return .info
+        case .edited: return .warning
+        case .confirmed: return .success
+        case .superseded, nil: return .neutral
+        }
+    }
+
     @ViewBuilder private func rowMetadata(_ item: ReportLibraryItem) -> some View {
         Label(item.familyLabel, systemImage: item.report.family == .submission ? "doc.text" : "chart.bar.xaxis")
-            .font(.callout).foregroundStyle(.secondary)
-        StatusBadge(label: item.stateLabel,
-            systemImage: item.latestVersion?.state == .confirmed ? "checkmark.seal" : "doc.text",
-            tone: item.latestVersion?.state == .confirmed ? .success : .neutral)
+            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+        StatusBadge(label: item.stateLabel, systemImage: stateSymbol(item.latestVersion?.state),
+            tone: stateTone(item.latestVersion?.state))
         // A newer draft/edit can sit above the confirmed version; keep that fact visible.
         if let confirmed = item.confirmedVersion, item.latestVersion?.state != .confirmed {
             StatusBadge(label: "확정 v\(confirmed.version)", systemImage: "checkmark.seal", tone: .success)
@@ -197,7 +235,7 @@ import WorkLogCore
         if let item = model.selectedItem {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(item.periodLabel).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(displayPeriodLabel(item)).font(.headline).accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { rowMetadata(item); versionLabel(item) }
@@ -237,7 +275,7 @@ import WorkLogCore
         } else {
             MarkdownDocumentView(markdown: content, accessibilityIdentifier: "report-library-body",
                 accessibilityLabel: "리포트 본문, 읽기 전용",
-                context: item.latestVersion.map(model.readingContext(for:)))
+                context: item.latestVersion.map(model.readingContext(for:)), calendar: calendar)
                 .id(item.latestVersion?.id)
         }
     }
@@ -245,14 +283,15 @@ import WorkLogCore
     @ViewBuilder private func versionLabel(_ item: ReportLibraryItem) -> some View {
         if let version = item.latestVersion {
             Text("최신 v\(version.version) · \(item.versionCount)개 버전")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     @ViewBuilder private func detailActions(_ item: ReportLibraryItem) -> some View {
         Button("본문 복사", systemImage: "doc.on.doc") { copyContent() }
             .keyboardShortcut("c", modifiers: [.command, .shift])
-            .worklogHelp("현재 본문 복사 · 제출 상태는 바뀌지 않습니다", keys: "⇧⌘C")
+            .worklogHelp("현재 본문 복사 · 리포트 상태는 바뀌지 않습니다", keys: "⇧⌘C")
             .disabled(model.selectedContent?.isEmpty != false)
         Button("편집 화면에서 열기", systemImage: "square.and.pencil") { onOpen(item.id) }
             .disabled(item.latestVersion == nil)
@@ -262,7 +301,7 @@ import WorkLogCore
     private var emptyLibrary: some View {
         VStack(alignment: .leading, spacing: 12) {
             StateView(kind: .empty, title: "\(periodTitle(model.periodType)) 리포트가 없습니다",
-                detail: "성과자료에서 기간별 리포트를 만들 수 있습니다. 팀 제출용 주간보고는 주간보고 화면에서 만드세요.")
+                detail: emptyLibraryDetail)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { creationActions }
                 VStack(alignment: .leading, spacing: 8) { creationActions }
@@ -270,12 +309,25 @@ import WorkLogCore
         }
     }
 
+    private var emptyLibraryDetail: String {
+        switch model.familyFilter {
+        case .submission:
+            return "주간보고 화면에서 이번 주 제출용 초안을 만들 수 있습니다."
+        case .performance:
+            return "성과자료에서 이 기간의 상세 성과 리포트를 만들 수 있습니다."
+        case nil:
+            return "성과자료에서 기간별 리포트를 만들 수 있습니다. 팀 제출용 주간보고는 주간보고 화면에서 만드세요."
+        }
+    }
+
     @ViewBuilder private var creationActions: some View {
         if model.familyFilter != .submission {
             Button("성과자료에서 만들기") { onCreate(.performance) }
+                .worklogHelp("성과자료 화면에서 \(periodTitle(model.periodType)) 리포트 만들기")
         }
         if model.periodType == .weekly && model.familyFilter != .performance {
             Button("주간보고에서 만들기") { onCreate(.submission) }
+                .worklogHelp("주간보고 화면에서 제출용 초안 만들기")
         }
     }
 
