@@ -1,6 +1,6 @@
 import Foundation
 
-/// 모델이 긴 UUID를 옮겨 적다 한두 글자를 틀린 경우만 입력의 ID로 바로잡는다.
+/// 모델이 긴 UUID를 옮겨 적다 몇 글자를 틀린 경우만 입력의 ID로 바로잡는다.
 /// 입력의 어떤 ID와도 가깝지 않은 값은 그대로 두어 각 기능의 근거 검증에서 걸러지게 한다.
 enum AIIdentifierCorrection {
     private static let exact = try! NSRegularExpression(
@@ -8,7 +8,8 @@ enum AIIdentifierCorrection {
     /// 글자가 하나 빠지거나 더 들어간 것까지 찾는다.
     private static let loose = try! NSRegularExpression(
         pattern: "(?<![0-9A-Za-z-])[0-9A-Fa-f]{7,9}-[0-9A-Fa-f]{3,5}-[0-9A-Fa-f]{3,5}-[0-9A-Fa-f]{3,5}-[0-9A-Fa-f]{11,13}(?![0-9A-Za-z-])")
-    private static let maximumDistance = 2
+    /// 한 묶음(4자)이 뒤섞인 실제 사례까지 허용한다. 서로 다른 무작위 UUID는 보통 30자 안팎이 다르다.
+    private static let maximumDistance = 5
 
     static func corrected(_ output: String, input: String) -> String {
         let known = Set(matches(exact, in: input).map { (input as NSString).substring(with: $0) })

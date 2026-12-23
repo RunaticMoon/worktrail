@@ -195,6 +195,7 @@ final class AIReliabilityTests: XCTestCase {
         XCTAssertEqual(fix("d53651f0-f6b1-482f-b3a3-29d76cd0ca2b"), expected)
         XCTAssertEqual(fix("d53651f0-f6b1-482f-b3a3-29d76cd0ca2"), expected)
         XCTAssertEqual(fix(a.uppercased()), expected)
+        XCTAssertEqual(fix("d53651f0-b1f6-482f-b3a3-29d76cd0ca2a"), expected)
         let invented = "11111111-2222-3333-4444-555555555555"
         XCTAssertTrue(fix(invented).contains(invented))
         let close = #"["d53651f0-f6b1-482f-b3a3-29d76cd0ca2a","d53651f0-f6b1-482f-b3a3-29d76cd0ca2c"]"#
