@@ -48,6 +48,34 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             catch let error as AIProviderError { XCTAssertEqual(error.errorClass, .outputInvalid) }
         }
     }
+    func testTransientFailureAndBlankJSONModeOutputAreRetriedButQuotaIsNot() async throws {
+        func run(_ responses: [ChatGPTHTTPResponse]) async throws -> (Result<AIJobOutput, Error>, Int) {
+            let settings = AIConnectionSettings(kind: .openAICompatible)
+            let credentials = FakeServiceCredentials()
+            try credentials.write("fake-key", account: settings.credentialAccount())
+            let transport = FakeCompatibleTransport(responses: responses)
+            let provider = OpenAICompatibleProvider(settings: settings, credentials: credentials, transport: transport,
+                                                    retryDelays: [0, 0])
+            let result: Result<AIJobOutput, Error>
+            do { result = .success(try await provider.run(input)) } catch { result = .failure(error) }
+            return (result, await transport.requests.count)
+        }
+        func failed(_ status: Int) -> ChatGPTHTTPResponse { ChatGPTHTTPResponse(status: status, body: Data()) }
+
+        let recovered = try await run([failed(503), try response(content: "  \n "), try response()])
+        XCTAssertEqual(try recovered.0.get().rawJSON, #"{"query":"fixture"}"#)
+        XCTAssertEqual(recovered.1, 3)
+        let exhausted = try await run([failed(502), failed(503), failed(504), try response()])
+        XCTAssertThrowsError(try exhausted.0.get()) { XCTAssertEqual(($0 as? AIProviderError)?.errorClass, .network) }
+        XCTAssertEqual(exhausted.1, 3)
+        for status in [401, 402, 429] {
+            let result = try await run([failed(status), try response()])
+            XCTAssertThrowsError(try result.0.get())
+            XCTAssertEqual(result.1, 1, "\(status)는 다시 보내지 않는다")
+        }
+        let fenced = try await run([try response(content: "```json\n{\"query\":\"fixture\"}\n```")])
+        XCTAssertEqual(try fenced.0.get().rawJSON, #"{"query":"fixture"}"#)
+    }
     func testSubmissionIncludesSchemaAndExplicitModelWithoutDiscovery() async throws {
         let settings = AIConnectionSettings(kind: .openAICompatible)
         let credentials = FakeServiceCredentials()

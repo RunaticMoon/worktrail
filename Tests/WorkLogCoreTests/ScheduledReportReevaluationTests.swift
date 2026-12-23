@@ -186,7 +186,8 @@ final class ScheduledReportReevaluationTests: XCTestCase {
     }
 
     private func payloadFacts(_ provider: MockAIProvider) throws -> [(PeriodType, WorkDate)] {
-        try provider.receivedInputs.map {
+        // 형식이 틀린 응답을 고쳐 달라는 재요청은 같은 리포트이므로 빼고 센다.
+        try provider.receivedInputs.filter { !$0.payloadJSON.contains("\"previousOutput\"") }.map {
             let payload = try JSONDecoder().decode(CatchUpPayload.self,
                                                    from: Data($0.payloadJSON.utf8))
             return (payload.facts.periodType, payload.facts.range.start)

@@ -43,11 +43,15 @@ public struct QuizResult: Sendable {
     public var questions: [QuizQuestion]
     public var jobStatus: AIJobStatus
     public var warnings: [String]
+    /// 실패 원인 안내용. 성공이면 nil.
+    public var errorClass: AIErrorClass?
 
-    public init(questions: [QuizQuestion], jobStatus: AIJobStatus, warnings: [String]) {
+    public init(questions: [QuizQuestion], jobStatus: AIJobStatus, warnings: [String],
+                errorClass: AIErrorClass? = nil) {
         self.questions = questions
         self.jobStatus = jobStatus
         self.warnings = warnings
+        self.errorClass = errorClass
     }
 }
 
@@ -102,13 +106,23 @@ public final class EvidenceQuizService: @unchecked Sendable {
                                    instructions: instructions,
                                    payloadJSON: payloadJSON,
                                    templateVersionId: versionId)
-        let result = try await runner.submit(request, preflight: { [repo] in
+        // 사용자가 버튼을 눌렀을 때만 실행된다. 앞선 실패 횟수 때문에 다시 요청할 수 없게 하지 않는다.
+        let result = try await runner.submit(request, retryExhausted: true, preflight: { [repo] in
             try TaskDisclosurePolicy(repo: repo).requireDisclosable(facts)
+        }, check: { output in
+            do {
+                let decoded = try StableJSON.decode(EvidenceQuizOutput.self, from: output.rawJSON)
+                guard decoded.schemaVersion == 1, decoded.jobType == AIJobType.evidenceQuiz.rawValue else {
+                    return ["schemaVersion은 1, jobType은 \(AIJobType.evidenceQuiz.rawValue)이어야 합니다."]
+                }
+                return []
+            } catch { return [AIJobRunner.decodingProblem(error)] }
         })
 
         // AI 실패·차단은 예외가 아니라 상태로 환원한다.
         guard result.job.status == .succeeded else {
-            return QuizResult(questions: [], jobStatus: result.job.status, warnings: [])
+            return QuizResult(questions: [], jobStatus: result.job.status, warnings: [],
+                              errorClass: result.job.lastErrorClass)
         }
         guard let raw = result.output?.rawJSON.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else {

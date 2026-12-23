@@ -58,12 +58,14 @@ public enum SourceLanguage: String, Sendable, Hashable {
 
     /// 앱이 지시문 맨 끝에 붙이는 출력 계약의 시작 문구(TemplateStore.composeInstructions).
     /// 계약과 JSON Schema가 지시문의 마지막에 오도록 언어 지시는 그 앞에 넣는다.
-    static let appContractHeading = "\n\n앱 필수 주간보고 계약:"
+    static let appContractHeadings = ["\n\n앱 필수 주간보고 계약:", "\n\n앱 필수 상세 리포트 계약:"]
 
     /// 원문 언어에 맞춘 출력 언어 지시를 사용자 템플릿 뒤(앱 출력 계약이 있으면 그 앞)에 넣는다.
     public static func appendingDirective(to instructions: String, sources: [String]) -> String {
         let directive = "\n\n" + detect(sources).outputDirective
-        guard let contract = instructions.range(of: appContractHeading, options: .backwards) else {
+        guard let contract = appContractHeadings.lazy.compactMap({
+            instructions.range(of: $0, options: .backwards)
+        }).first else {
             return instructions + directive
         }
         var result = instructions

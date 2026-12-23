@@ -194,7 +194,7 @@ public enum SubmissionValidator {
     // MARK: - 수치·링크 검사 유틸 (PerformanceValidator와 같은 규칙·정규식)
 
     /// 수치 표현: 숫자 + 단위.
-    private static let numberPattern = "[0-9]+(\\.[0-9]+)?\\s*(%|퍼센트|배|시간|분|초|건|원|명|ms)"
+    private static let numberPattern = "(?<![0-9]{4}-[0-9]{2}-)(?<![0-9])[0-9]+(\\.[0-9]+)?\\s*(%|퍼센트|시간|건|배(?![포치송])|분(?![기석])|초(?!안)|원(?![인문본칙격])|명(?![세칭])|ms)"
 
     /// 패턴 매치를 중복 없이 등장 순서대로 반환한다.
     private static func uniqueMatches(_ pattern: String, in text: String) -> [String] {

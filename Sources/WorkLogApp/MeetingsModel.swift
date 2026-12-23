@@ -397,7 +397,7 @@ struct MeetingTaskReview: Identifiable {
         catch { show(error); return false }
     }
     func summarize() {
-        guard canSummarize else { message = selected?.localOnly == true ? "로컬 전용 회의는 외부 AI 요약을 사용할 수 없습니다." : "설정에서 AI 사용과 ChatGPT 연결을 확인하세요."; return }
+        guard canSummarize else { message = selected?.localOnly == true ? "로컬 전용 회의는 외부 AI 요약을 사용할 수 없습니다." : "설정에서 AI 사용과 AI 연결을 확인하세요."; return }
         guard !isBusy, save(), let target = selected, let service else { return }
         isSummarizing = true; message = nil
         summaryTask = Task { [weak self] in

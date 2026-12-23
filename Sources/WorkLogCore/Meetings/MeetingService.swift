@@ -169,6 +169,13 @@ public final class MeetingService: @unchecked Sendable {
             guard current.revision == source.revision else {
                 throw WorkLogError.conflict("대기 중 회의가 변경되어 AI 전송을 취소했습니다.")
             }
+        }, check: { output in
+            do {
+                _ = try Self.checkedSummary(output.rawJSON, sources: sources)
+                return []
+            } catch let error as WorkLogError {
+                return [error.localizedDescription] + MeetingSummaryContract.unmatchedQuotes(output.rawJSON, sources: sources)
+            } catch { return [AIJobRunner.decodingProblem(error)] }
         })
         try Task.checkCancellation()
         guard let raw = result.output?.rawJSON, result.job.status == .succeeded else {
@@ -176,11 +183,7 @@ public final class MeetingService: @unchecked Sendable {
         }
         let output: MeetingSummaryOutput
         do {
-            guard raw.utf8.count <= MeetingLimits.summaryOutputBytes else {
-                throw WorkLogError.validation("회의 요약 응답이 허용 크기를 초과했습니다.")
-            }
-            output = try StableJSON.decode(MeetingSummaryOutput.self, from: raw)
-            try MeetingSummaryContract.validate(output, sources: sources)
+            output = try Self.checkedSummary(raw, sources: sources)
         } catch {
             // 계약 위반 원문은 AI 작업 결과에도 보존하지 않는다. 이전 회의 요약은 그대로 둔다.
             var invalid = result.job
@@ -418,16 +421,24 @@ public final class MeetingService: @unchecked Sendable {
         return result
     }
 
+    private static func checkedSummary(_ raw: String, sources: [MeetingSummarySource]) throws -> MeetingSummaryOutput {
+        guard raw.utf8.count <= MeetingLimits.summaryOutputBytes else {
+            throw WorkLogError.validation("회의 요약 응답이 허용 크기를 초과했습니다.")
+        }
+        let output = MeetingSummaryContract.aligningCitations(
+            try StableJSON.decode(MeetingSummaryOutput.self, from: raw), sources: sources)
+        try MeetingSummaryContract.validate(output, sources: sources)
+        return output
+    }
+
     private static func failureMessage(for job: AIJob) -> String {
         switch job.status {
         case .blockedAuth: return "AI 로그인을 확인해 주세요. 기존 요약은 유지했습니다."
         case .blockedPolicy: return "계정 또는 조직 정책으로 AI 요청이 차단되었습니다. 기존 요약은 유지했습니다."
         case .cancelled: return "요약 생성을 취소했습니다. 기존 요약은 유지했습니다."
         default:
-            if job.lastErrorClass == .rateLimited {
-                return "AI 사용 한도에 도달했습니다. 잠시 후 다시 시도해 주세요. 기존 요약은 유지했습니다."
-            }
-            return "회의 요약을 생성하지 못했습니다. 기존 요약은 유지했습니다."
+            return "회의 요약을 생성하지 못했습니다. " + (job.lastErrorClass ?? .unknown).userGuidance
+                + " 기존 요약은 유지했습니다."
         }
     }
 }

@@ -50,7 +50,9 @@ import Observation
             let result = try await service.generate(facts: facts)
             guard generation == token else { return }
             questions = result.questions; recorded = [:]; currentIndex = 0
-            if result.jobStatus != .succeeded { message = "질문 생성 상태: \(Self.jobStatusLabel(result.jobStatus)). AI 연결을 확인하고 다시 요청하세요." }
+            if result.jobStatus != .succeeded {
+                message = "질문 생성 상태: \(Self.jobStatusLabel(result.jobStatus)). " + (result.errorClass ?? .unknown).userGuidance
+            }
             else if !result.warnings.isEmpty { message = result.warnings.joined(separator: "\n") }
             else if questions.isEmpty { message = "현재 근거에서 보충할 질문이 없습니다." }
         } catch { if generation == token { message = "질문을 생성하지 못했습니다. 다시 요청하세요." } }

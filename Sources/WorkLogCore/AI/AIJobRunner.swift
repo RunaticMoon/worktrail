@@ -266,7 +266,7 @@ public final class AIJobRunner: @unchecked Sendable {
                                skill: request.skill)
         do {
             try await preflight?()
-            let output: AIJobOutput = try await withTaskCancellationHandler(operation: {
+            var output: AIJobOutput = try await withTaskCancellationHandler(operation: {
                 if let accountProvider, let submittedAccountGeneration {
                     guard await accountProvider.accountGeneration() == submittedAccountGeneration else {
                         throw AIProviderError(.cancelled, "대기 중 ChatGPT 계정 연결이 변경되어 요청을 취소했습니다.")
@@ -279,6 +279,7 @@ public final class AIJobRunner: @unchecked Sendable {
                 }
             }, onCancel: { [provider] in Task { await provider.cancel(jobId: input.jobId) } })
             try Task.checkCancellation()
+            output.rawJSON = AIIdentifierCorrection.corrected(output.rawJSON, input: request.payloadJSON)
             // 출력 민감 마커 검사: 위반이면 출력 원문을 어디에도 남기지 않고 실패로 환원한다.
             if outputGuard.containsSensitiveContent(output.rawJSON)
                 || outputGuard.containsSensitiveContent(output.model ?? "")
