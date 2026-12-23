@@ -19,8 +19,8 @@ struct MeetingsScreen: View {
 
     var body: some View {
         HSplitView {
-            MeetingLibraryView(model: model).frame(minWidth: 230, idealWidth: 270, maxWidth: 360)
-            detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            MeetingLibraryView(model: model).frame(minWidth: 200, idealWidth: 250, maxWidth: 340)
+            detail.frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .toolbar {
             ToolbarItem { MeetingArchiveControls(model: model) }
@@ -273,14 +273,18 @@ struct MeetingsScreen: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("선택한 일반 메모의 사본을 회의록에 보관합니다. 메모 원본은 변경하지 않습니다.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if meeting.memoSnapshots.isEmpty {
                     Text("선택한 메모가 없습니다.").foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(meeting.memoSnapshots, id: \.memoID) { memo in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(KoreanDateLabel.monthDayWeekday(memo.workDate, calendar: model.calendar))
                             .font(.caption).foregroundStyle(.secondary)
                         Text(memo.body).lineLimit(3).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(memo.body)
                     }
                 }
                 Button("메모 선택…") {
@@ -289,6 +293,7 @@ struct MeetingsScreen: View {
                     model.message = nil
                     showingMemoPicker = true
                 }.disabled(model.isSummarizing)
+                    .worklogHelp("요약에 함께 넣을 일반 메모 선택")
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -299,20 +304,44 @@ struct MeetingsScreen: View {
                 if meeting.localOnly {
                     Label("로컬 전용 회의 · 음성, 전사, 메모를 외부 AI로 보내지 않습니다. 아래에서 직접 회의록을 작성하세요.", systemImage: "lock.shield")
                         .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    HStack {
-                        Button(meeting.summary == nil ? "전사와 메모 요약" : "요약 다시 생성", systemImage: "sparkles") { model.summarize() }
-                            .disabled(model.isBusy || !model.canSummarize)
-                        if model.isSummarizing { ProgressView().controlSize(.small); Text("요약 중…") }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            summarizeButton(meeting)
+                            if model.isSummarizing {
+                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                                Text("요약 중…").fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            summarizeButton(meeting)
+                            if model.isSummarizing {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                                    Text("요약 중…").fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
                     }
                     Text("요약을 실행하면 활성 전사 텍스트·회의 메모·선택한 메모가 연결된 ChatGPT 계정으로 전송됩니다. 음성 파일은 전송하지 않습니다.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if !model.canSummarize { Text("외부 AI 요약은 설정의 AI 사용 및 AI 연결 상태를 확인해 주세요.").font(.caption) }
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !model.canSummarize {
+                        Text("외부 AI 요약은 설정의 AI 사용 및 AI 연결 상태를 확인해 주세요.")
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if let summary = meeting.summary, !summary.isManual { aiSummary(meeting, summary) }
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
         MeetingManualSummaryView(model: model)
+    }
+    private func summarizeButton(_ meeting: Meeting) -> some View {
+        Button(meeting.summary == nil ? "전사와 메모 요약" : "요약 다시 생성", systemImage: "sparkles") { model.summarize() }
+            .disabled(model.isBusy || !model.canSummarize)
+            .worklogHelp("활성 전사 텍스트·회의 메모·선택한 메모를 연결된 ChatGPT 계정으로 보내 요약 초안 생성. 음성 파일은 전송하지 않습니다.")
     }
 
     @ViewBuilder private func aiSummary(_ meeting: Meeting, _ summary: MeetingSummary) -> some View {
@@ -322,20 +351,28 @@ struct MeetingsScreen: View {
             if summary.isUserEdited { StatusBadge(label: "직접 편집함", systemImage: "pencil", tone: .neutral) }
         }
         if meeting.isSummaryStale || model.hasEdits {
-            Label("원문이 변경되었습니다. 요약을 다시 생성해 확인하세요.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            MeetingWarningLabel(message: "원문이 변경되었습니다. 요약을 다시 생성해 확인하세요.", font: .callout)
         }
-        Text("AI가 작성한 초안입니다. 결정사항·담당자·기한은 원문과 대조하세요.").font(.caption).foregroundStyle(.secondary)
+        Text("AI가 작성한 초안입니다. 결정사항·담당자·기한은 원문과 대조하세요.")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         TextEditor(text: $model.summaryDraft).frame(minHeight: 220)
             .accessibilityLabel("회의 요약 초안").disabled(model.isSummarizing)
-        if summary.isUserEdited { Text("직접 편집한 초안 · 아래 인용은 AI 생성 당시의 근거입니다.").font(.caption).foregroundStyle(.secondary) }
+        if summary.isUserEdited {
+            Text("직접 편집한 초안 · 아래 인용은 AI 생성 당시의 근거입니다.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         DisclosureGroup("AI 생성 근거 확인") {
             let items = summary.structuredOutput.summary + summary.structuredOutput.decisions + summary.structuredOutput.actionItems + summary.structuredOutput.openQuestions
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.text).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(item.citations.enumerated()), id: \.offset) { _, citation in
                         let label = summary.sources.first { $0.id == citation.sourceID }?.kind.label ?? "근거"
                         Text("\(label): \(citation.quote)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }.padding(.vertical, 5)
             }
@@ -347,17 +384,19 @@ struct MeetingsScreen: View {
         HStack {
             StatusBadge(label: "휴지통", systemImage: "trash", tone: .warning)
             Text("휴지통에 보관된 회의록입니다.").foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("회의록 복원") { model.restoreSelected() }
+                .worklogHelp("휴지통에서 회의록 복원")
         }
-        GroupBox("회의 전사") { Text(meeting.transcript).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }
-        GroupBox("직접 작성한 메모") { Text(meeting.notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }
+        GroupBox("회의 전사") { Text(meeting.transcript).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(6) }
+        GroupBox("직접 작성한 메모") { Text(meeting.notes).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(6) }
         MeetingRecordingLibraryView(model: model)
         MeetingTranscriptVersionsView(model: model)
         if let url = model.recorder.recordingURL {
-            HStack {
-                Button("녹음 내보내기…") { exportAudio(url) }
-                Button("녹음 삭제", role: .destructive) { confirmingDiscardAudio = true }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { orphanRecordingButtons(url) }
+                VStack(alignment: .leading, spacing: 8) { orphanRecordingButtons(url) }
             }
         }
     }
@@ -366,45 +405,82 @@ struct MeetingsScreen: View {
         if let url = model.recorder.recordingURL {
             GroupBox("이전 버전에서 복구한 녹음") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("새 녹음 보관함으로 가져와도 기존 원본을 보존합니다.").font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Button("녹음 보관함으로 가져오기") { model.transcribe(url) }.disabled(model.isBusy)
-                        Button("기존 원본 내보내기…") { exportAudio(url) }
-                        Button("기존 원본 삭제", role: .destructive) { confirmingDiscardAudio = true }.disabled(model.isImporting)
+                    Text("새 녹음 보관함으로 가져와도 기존 원본을 보존합니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { legacyAudioButtons(url) }
+                        VStack(alignment: .leading, spacing: 8) { legacyAudioButtons(url) }
                     }
-                    if let error = model.recorder.lastError { Text(error).font(.caption).foregroundStyle(.secondary) }
+                    if let error = model.recorder.lastError {
+                        Text(error).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }.padding(6)
             }
         }
+    }
+    @ViewBuilder private func legacyAudioButtons(_ url: URL) -> some View {
+        Button("녹음 보관함으로 가져오기") { model.transcribe(url) }.disabled(model.isBusy)
+            .worklogHelp("이전 버전에서 복구한 녹음을 새 녹음 보관함으로 가져오기")
+        Button("기존 원본 내보내기…") { exportAudio(url) }
+            .worklogHelp("이전 버전 녹음 원본을 선택한 폴더로 복사")
+        Button("기존 원본 삭제", role: .destructive) { confirmingDiscardAudio = true }.disabled(model.isImporting)
+            .worklogHelp("이전 버전 녹음 원본 영구 삭제 확인")
     }
 
     private var memoPicker: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("요약에 함께 넣을 일반 메모").font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
             WorkDatePicker(title: "메모 날짜", value: $memoDate, calendar: model.calendar)
             Text("선택 \(memoIDs.count)개 · 다른 날짜의 선택도 유지됩니다.").font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
             if let saved = model.selected?.memoSnapshots, !saved.isEmpty {
                 DisclosureGroup("보관된 사본 \(saved.count)개 · 원본이 없어도 유지됩니다") {
                     ForEach(saved, id: \.memoID) { memo in
                         Toggle(isOn: Binding(get: { memoIDs.contains(memo.memoID) }, set: {
                             if $0 { memoIDs.insert(memo.memoID) } else { memoIDs.remove(memo.memoID) }
-                        })) { Text(memo.body).lineLimit(2) }
+                        })) { Text(memo.body).lineLimit(2).help(memo.body) }
                     }
                 }
             }
             List(model.availableMemos(on: memoDate), id: \.id) { memo in
                 Toggle(isOn: Binding(get: { memoIDs.contains(memo.id) }, set: {
                     if $0 { memoIDs.insert(memo.id) } else { memoIDs.remove(memo.id) }
-                })) { Text(memo.body).lineLimit(5) }
+                })) { Text(memo.body).lineLimit(5).help(memo.body) }
             }
-            if let error = model.message { Text(error).font(.caption).foregroundStyle(.red) }
-            HStack {
-                Button("선택 해제") { memoIDs = [] }
-                Spacer()
-                Button("취소") { showingMemoPicker = false }.keyboardShortcut(.cancelAction)
-                Button("선택 저장") { if model.linkMemos(Array(memoIDs).sorted()) { showingMemoPicker = false } }.keyboardShortcut(.defaultAction)
+            if let error = model.message {
+                MeetingWarningLabel(message: error, tone: .danger)
             }
-        }.padding(20).frame(width: 560, height: 440)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    clearMemosButton
+                    Spacer(minLength: 8)
+                    memoConfirmButtons
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    clearMemosButton
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        memoConfirmButtons
+                    }
+                }
+            }
+        }.padding(20).frame(minWidth: 420, idealWidth: 560, maxWidth: 680, minHeight: 380, idealHeight: 440, maxHeight: 560)
+    }
+    private var clearMemosButton: some View {
+        Button("선택 해제") { memoIDs = [] }
+            .worklogHelp("선택한 메모 모두 해제")
+    }
+    @ViewBuilder private var memoConfirmButtons: some View {
+        Button("취소") { showingMemoPicker = false }.keyboardShortcut(.cancelAction)
+            .worklogHelp("메모 선택 취소", keys: "Esc")
+        Button("선택 저장") {
+            guard !worklogHasMarkedText else { return }
+            if model.linkMemos(Array(memoIDs).sorted()) { showingMemoPicker = false }
+        }.keyboardShortcut(.defaultAction)
+            .worklogHelp("선택한 메모를 요약 대상으로 저장", keys: "Return")
     }
     private func exportMeeting() {
         guard model.save(), let meeting = model.selected else { return }
@@ -553,7 +629,7 @@ private struct MeetingLibraryRow: View {
                 }
             }.font(.caption).foregroundStyle(.secondary)
             if meeting.isSummaryStale {
-                Label("원문 변경 · 요약 갱신 필요", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                MeetingWarningLabel(message: "원문 변경 · 요약 갱신 필요")
             } else if let preview {
                 Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
