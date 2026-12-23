@@ -621,6 +621,30 @@ private actor FakeFileDiarizer: MeetingFileDiarizing {
         try check(try environment.repo.db.scalarInt("SELECT COUNT(*) FROM ai_job") == 0, "Manual authoring must create zero AI jobs")
         print("PASS: actual manual summary model preserves input on storage failure and concurrent change, retries after review, and creates no AI jobs")
 
+        // One preset action creates today's meeting and records into it; a closed meeting app never falls back silently.
+        let presets = MeetingPresetService(repo: environment.repo)
+        let inPerson = try presets.save(name: "가짜 정기 회의", content: .init(agenda: "가짜 안건", notes: "결정:"))
+        let online = try presets.save(name: "가짜 온라인 회의", content: .init(
+            application: .init(bundleID: "dev.worklog.fixture.not-running", name: "가짜 회의 앱")))
+        let presetCapture = FakeMeetingCapture()
+        let presetSession = MeetingRecordingSession(environment: environment, capture: presetCapture)
+        presetSession.microphoneID = "fixture-device-never-opened"
+        let presetModel = MeetingsModel(environment: environment, audio: presetSession)
+        presetModel.startPreset(online.id)
+        try await waitUntil("Closed meeting app must be reported") { presetModel.message?.contains("실행 중이 아니라") == true }
+        try check(presetModel.selected?.title == "가짜 온라인 회의" && presetCapture.starts.isEmpty && !presetSession.isCapturing,
+                  "An online preset must keep its meeting but not record while its app is closed")
+        presetModel.startPreset(inPerson.id)
+        presetModel.startPreset(inPerson.id)
+        try await waitUntil("Preset must start recording") { presetSession.phase == .recording }
+        try check(presetModel.selected?.title == "가짜 정기 회의" && presetSession.meetingID == presetModel.selected?.id
+                  && presetModel.notes == "결정:" && presetModel.metadataDraft.agenda == "가짜 안건" && !presetSession.online,
+                  "A preset must record into the meeting it created with its saved content")
+        try check(presetCapture.starts.count == 1 && presetModel.rows.filter { $0.title == "가짜 정기 회의" }.count == 1,
+                  "A repeated click must not create a second meeting or recording")
+        _ = await presetSession.shutdown()
+        print("PASS: meeting preset creates one classified meeting and records into it; closed online app is reported")
+
         let cancelledCapture = FakeMeetingCapture()
         let cancelledSession = MeetingRecordingSession(environment: environment, capture: cancelledCapture)
         cancelledSession.microphoneID = "fixture-device-never-opened"

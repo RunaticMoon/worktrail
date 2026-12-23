@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import AVFoundation
 import Foundation
 import Observation
@@ -133,6 +134,24 @@ extension MeetingAudioCapture: MeetingAudioCapturing {}
         do { applications = try await MeetingAudioCapture.onlineApplications() }
         catch { AppDiagnostics.shared.recordFailure(error, category: .recording); captureMessage = "회의 앱 목록을 열지 못했습니다. 화면 및 시스템 오디오 권한을 확인하세요." }
     }
+    /// Uses an app chosen by a preset. PIDs change per launch, so the preset stores a bundle ID.
+    /// Returns false when that app is not running; the visible app selection is then left empty.
+    func selectCapture(application: MeetingPresetApplication?) -> Bool {
+        guard !isCapturing else { return false }
+        refreshMicrophones()
+        online = application != nil
+        applicationPID = 0
+        guard let application else { return true }
+        guard let running = NSRunningApplication.runningApplications(withBundleIdentifier: application.bundleID)
+            .first(where: { !$0.isTerminated }) else { return false }
+        let pid = running.processIdentifier
+        if !applications.contains(where: { $0.id == pid }) {
+            applications.append(MeetingOnlineApplication(id: pid, name: running.localizedName ?? application.name))
+        }
+        applicationPID = pid
+        return true
+    }
+    func waitForRecovery() async { await recoveryTask?.value }
     func prepare(_ role: MeetingModelRole) {
         guard !isRecovering, !isSavePending, !models.isPreparing, !isCapturing, !isFinalizing else { return }
         Task { do { try await models.prepare(role) } catch { AppDiagnostics.shared.recordFailure(error, category: .transcription) } }

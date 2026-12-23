@@ -118,6 +118,13 @@ private struct ResidentMenu: View {
             Text("녹음 중 · \(audio.meetingTitle)")
             Button("녹음 중지") { audio.stop() }
                 .disabled(audio.phase == .stopping)
+        } else if let meetings = controller.meetings, !meetings.presets.isEmpty {
+            Divider()
+            Menu("프리셋으로 회의 시작") {
+                ForEach(meetings.presets) { preset in
+                    Button(preset.name) { controller.startMeetingPreset(preset.id) }
+                }
+            }.disabled(!meetings.canStartPreset)
         }
         Divider()
         Button("종료") { controller.environment?.lockSecrets(.appQuit); NSApp.terminate(nil) }

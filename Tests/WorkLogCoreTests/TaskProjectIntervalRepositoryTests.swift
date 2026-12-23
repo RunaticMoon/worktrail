@@ -195,7 +195,7 @@ final class TaskProjectIntervalRepositoryTests: XCTestCase {
             VALUES (?, ?, ?, 1, ?, ?)
             """, "tp-removed", "task-old", "proj-b", day("2026-10-02"), day("2026-10-05"))
 
-        try Migrator.migrate(db, migrations: WorkSchema.migrations)
+        try Migrator.migrate(db, migrations: WorkSchema.migrations.filter { $0.version <= 13 })
         XCTAssertEqual(db.userVersion, 13)
 
         let rows = try db.queryV("SELECT * FROM task_project_interval ORDER BY id ASC")

@@ -569,7 +569,8 @@ private struct ReportWorkspace: View {
                                    help: "미리보기는 주간보고 서식을 표시하고, 텍스트는 클립보드에 복사되는 원문을 표시합니다.")
             }
         } else {
-            MarkdownDocumentView(markdown: model.content, accessibilityIdentifier: "performance-report-body")
+            MarkdownDocumentView(markdown: model.content, accessibilityIdentifier: "performance-report-body",
+                                 context: model.readingContext)
                 .id(model.version?.id)
         }
     }
@@ -737,17 +738,18 @@ private struct ReportWorkspace: View {
         }
     }
 
+    /// Several report lines can cite one record; list each source once.
+    private var evidenceIDs: [String] {
+        var seen = Set<String>()
+        return model.evidence.map(\.sourceId).filter { seen.insert($0).inserted }
+    }
+
     private var evidenceDetails: some View {
-        SectionDisclosure(title: "상세 성과 근거", summary: "근거 \(model.evidence.count)개", isExpanded: $evidenceExpanded) {
-            if model.evidence.isEmpty { Text("이 버전에 연결된 근거가 없습니다.").foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true) }
-            ForEach(Array(model.evidence.enumerated()), id: \.offset) { _, row in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(row.sourceId) · 원본 버전 \(row.sourceRevision)").font(.caption).foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
-                    if let source = model.sources.first(where: { $0.id == row.sourceId }) {
-                        if let date = source.workDate { Text("업무일: \(KoreanDateLabel.monthDayWeekday(date, calendar: calendar, includeYear: true))").font(.callout).fixedSize(horizontal: false, vertical: true) }
-                        Text(source.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+        SectionDisclosure(title: "상세 성과 근거", summary: "근거 \(evidenceIDs.count)개", isExpanded: $evidenceExpanded) {
+            if evidenceIDs.isEmpty {
+                Text("이 버전에 연결된 근거가 없습니다.").foregroundStyle(WorkLogTheme.muted).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ReportEvidenceList(ids: evidenceIDs, context: model.readingContext, calendar: calendar).padding(.top, 8)
             }
         }
     }

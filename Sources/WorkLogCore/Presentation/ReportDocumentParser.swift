@@ -7,6 +7,7 @@ public enum MarkdownDocumentBlock: Equatable, Sendable {
     case listItem(marker: String, text: String, depth: Int)
     case code(language: String, text: String)
     case quote(String)
+    case table(header: [String], rows: [[String]])
     case rule
 }
 
@@ -41,6 +42,18 @@ public enum MarkdownDocumentParser {
             } else if let heading = heading(trimmed) {
                 flushParagraph()
                 blocks.append(.heading(level: heading.level, text: heading.text))
+            } else if index + 1 < lines.count, let columns = tableColumns(trimmed, delimiter: lines[index + 1]) {
+                flushParagraph()
+                var rows: [[String]] = []
+                index += 2
+                while index < lines.count, lines[index].contains("|"),
+                      !lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
+                    let cells = tableCells(lines[index])
+                    rows.append((0..<columns.count).map { $0 < cells.count ? cells[$0] : "" })
+                    index += 1
+                }
+                blocks.append(.table(header: columns, rows: rows))
+                continue
             } else if isRule(trimmed) {
                 flushParagraph()
                 blocks.append(.rule)
@@ -77,6 +90,38 @@ public enum MarkdownDocumentParser {
         return (level, rest.trimmingCharacters(in: .whitespaces))
     }
 
+    /// GFM 표: 머리글 줄 바로 아래에 열 수가 같은 `---` 구분 줄이 있을 때만 표로 본다.
+    private static func tableColumns(_ line: String, delimiter: String) -> [String]? {
+        guard line.contains("|"), delimiter.contains("|") else { return nil }
+        let marks = tableCells(delimiter)
+        guard marks.allSatisfy({ cell in
+            let dashes = cell.drop { $0 == ":" }
+            let core = dashes.last == ":" ? dashes.dropLast() : dashes
+            return !core.isEmpty && core.allSatisfy { $0 == "-" }
+        }) else { return nil }
+        let header = tableCells(line)
+        return header.count == marks.count ? header : nil
+    }
+
+    private static func tableCells(_ line: String) -> [String] {
+        var cells: [String] = []
+        var cell = ""
+        var escaped = false
+        for character in line.trimmingCharacters(in: .whitespaces) {
+            if escaped {
+                if character != "|" { cell.append("\\") }
+                cell.append(character); escaped = false
+            } else if character == "\\" { escaped = true }
+            else if character == "|" { cells.append(cell); cell = "" }
+            else { cell.append(character) }
+        }
+        if escaped { cell.append("\\") }
+        cells.append(cell)
+        if cells.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { cells.removeFirst() }
+        if cells.count > 1, cells.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { cells.removeLast() }
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
     private static func isRule(_ line: String) -> Bool {
         let marks = line.filter { !$0.isWhitespace }
         guard marks.count >= 3, let first = marks.first, "*-_".contains(first) else { return false }
@@ -96,7 +141,11 @@ public enum MarkdownDocumentParser {
         let content = line.dropFirst(indent.count)
         guard let first = content.first else { return nil }
         if "-*+".contains(first), content.dropFirst().first?.isWhitespace == true {
-            return ("•", content.dropFirst().trimmingCharacters(in: .whitespaces), depth)
+            let text = content.dropFirst().trimmingCharacters(in: .whitespaces)
+            for (box, marker) in [("[ ] ", "☐"), ("[x] ", "☑"), ("[X] ", "☑")] where text.hasPrefix(box) {
+                return (marker, text.dropFirst(box.count).trimmingCharacters(in: .whitespaces), depth)
+            }
+            return ("•", text, depth)
         }
         let digits = content.prefix(while: { $0.isASCII && $0.isNumber })
         guard !digits.isEmpty, digits.count <= 9 else { return nil }

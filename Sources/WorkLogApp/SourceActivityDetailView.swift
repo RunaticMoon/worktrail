@@ -107,16 +107,9 @@ struct SourceActivityPresentation {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    headerInfo
-                        .frame(minWidth: 260, maxWidth: .infinity, alignment: .leading)
-                    closeButton.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    headerInfo
-                    closeButton
-                }
+            HStack(alignment: .top, spacing: 12) {
+                headerInfo.frame(maxWidth: .infinity, alignment: .leading)
+                closeButton
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { actionControls }
@@ -139,6 +132,7 @@ struct SourceActivityPresentation {
             if !event.isARepeat { onClose() }
             return true
         })
+        .background(SheetOutsideClickHandler(action: onClose))
         .onAppear { closeFocused = true }
     }
 
@@ -168,7 +162,12 @@ struct SourceActivityPresentation {
     }
 
     private var closeButton: some View {
-        Button("닫기", action: onClose)
+        Button(action: onClose) {
+            Image(systemName: "xmark").frame(width: 16, height: 16)
+        }
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("닫기")
+            .accessibilityIdentifier("source-activity.close")
             .keyboardShortcut(.cancelAction)
             .focused($closeFocused)
             .worklogHelp("창 닫기", keys: "Esc")

@@ -11,6 +11,7 @@ extension MeetingEditorTab {
 struct MeetingsScreen: View {
     @Bindable var model: MeetingsModel
     @State private var showingMemoPicker = false
+    @State private var showingPresets = false
     @State private var confirmingDelete = false
     @State private var confirmingDiscardAudio = false
     @State private var memoDate: WorkDate = WorkDate("2026-01-01")!
@@ -23,6 +24,7 @@ struct MeetingsScreen: View {
         }
         .toolbar {
             ToolbarItem { MeetingArchiveControls(model: model) }
+            ToolbarItem { MeetingPresetMenu(model: model, showingManager: $showingPresets) }
             ToolbarItem {
                 Button("새 회의", systemImage: "plus") { model.create() }
                     .worklogHelp("새 회의록 만들기")
@@ -30,6 +32,8 @@ struct MeetingsScreen: View {
         }
         .sheet(item: $model.taskReview) { MeetingTaskReviewSheet(model: model, review: $0) }
         .sheet(isPresented: $showingMemoPicker) { memoPicker }
+        .sheet(isPresented: $showingPresets) { MeetingPresetManager(model: model) }
+        .sheet(item: $model.presetEditor) { MeetingPresetEditor(model: model, request: $0) }
         .confirmationDialog("회의록을 휴지통으로 이동할까요?", isPresented: $confirmingDelete) {
             Button("휴지통으로 이동", role: .destructive) { model.deleteSelected() }
         } message: { Text("회의록 목록의 휴지통에서 복원할 수 있습니다.") }
@@ -86,6 +90,10 @@ struct MeetingsScreen: View {
                             Text("새 회의를 만들고 녹음하거나 음성 파일을 가져와 Mac에서 전사하세요.")
                         } actions: {
                             Button("새 회의") { model.create() }
+                            if model.presets.isEmpty {
+                                Button("회의 프리셋 만들기…") { model.presetEditor = MeetingPresetEditorRequest(id: nil) }
+                                    .worklogHelp("자주 하는 회의를 저장해 두고 한 번에 녹음 시작")
+                            }
                         }
                         .frame(maxWidth: .infinity, minHeight: 320)
                     }
@@ -425,6 +433,7 @@ private struct MeetingLibraryView: View {
     var body: some View {
         let rows = model.visibleRows
         VStack(alignment: .leading, spacing: 10) {
+            MeetingDuePresets(model: model)
             TextField("회의록 검색", text: $model.query).textFieldStyle(.roundedBorder)
             Picker("회의록 보관함", selection: $model.showingDeleted) {
                 Text("회의록").tag(false)
