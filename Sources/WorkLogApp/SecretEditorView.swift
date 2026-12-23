@@ -20,6 +20,7 @@ import WorkLogCore
     }
     @FocusState private var focusedField: FieldFocus?
     @State private var pasteExpanded = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(model: SecretsModel, host: SecretEditorHost, keyboardMode: KeyboardMode,
          onSave: @escaping () -> Bool, titleFocusRequest: Int = 0,
@@ -43,11 +44,17 @@ import WorkLogCore
         let saveKey = keyboardMode == .panel ? "⌘Return" : "⌘S 또는 ⌘Return"
         return "\(navigation) · \(saveKey) 저장 · key·값의 앞뒤 공백만 저장 시 제거"
     }
+    private var keyboardHintVoiceOver: String {
+        let saveKey = keyboardMode == .panel ? "Command Return" : "Command S 또는 Command Return"
+        return "Tab과 Shift Tab 이동, Command Shift Return 행 추가, Command Shift Delete 현재 행 삭제, \(saveKey) 저장. key와 값의 앞뒤 공백은 저장할 때 제거합니다."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !model.canEdit(from: host) {
-                Text("다른 화면에서 편집 중입니다").foregroundStyle(.secondary)
+                Text("다른 화면에서 편집 중입니다")
+                    .foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if host == .main {
                 ScrollViewReader { proxy in
@@ -92,11 +99,16 @@ import WorkLogCore
 
     private var editorContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Secret 편집", systemImage: "pencil").font(.headline)
-                Spacer(minLength: 8)
-                SecretValueVisibilityButton(model: model, host: host)
-                    .secretControlFocus(captureNavigation, "secretVisibility", order: 190, action: toggleValues)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    editorHeaderLabel
+                    Spacer(minLength: 8)
+                    editorVisibilityButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    editorHeaderLabel
+                    editorVisibilityButton
+                }
             }
             VStack(alignment: .leading, spacing: 8) {
                 LabeledContent("그룹") {
@@ -113,6 +125,7 @@ import WorkLogCore
                 LabeledContent("제목") {
                     TextField("비우면 임시 제목", text: $model.title)
                         .accessibilityLabel("Secret 제목")
+                        .accessibilityHint("비우면 임시 제목으로 저장합니다")
                         .modifier(fieldFocus(.title, id: "secretTitle", order: 210))
                 }
             }
@@ -120,13 +133,29 @@ import WorkLogCore
                 Text("key").frame(width: 132, alignment: .leading)
                 Text("값").frame(maxWidth: .infinity, alignment: .leading)
                 Text("삭제").frame(width: 28)
-            }.font(.callout.weight(.medium)).foregroundStyle(.secondary).accessibilityHidden(true)
-            if model.rows.isEmpty { Text("‘행 추가’ 또는 붙여넣기로 값을 입력하세요.").foregroundStyle(.secondary) }
+            }.font(.callout.weight(.medium)).foregroundStyle(WorkLogTheme.muted).accessibilityHidden(true)
+            if model.rows.isEmpty {
+                Text("‘행 추가’ 또는 붙여넣기로 값을 입력하세요.")
+                    .foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             editorRows
-            Text(keyboardHint).font(.callout).foregroundStyle(.secondary)
+            Text(keyboardHint).font(.callout).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text(keyboardHintVoiceOver))
             Divider()
             pasteControls
         }.disabled(!canEdit)
+    }
+
+    private var editorHeaderLabel: some View {
+        Label("Secret 편집", systemImage: "pencil").font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var editorVisibilityButton: some View {
+        SecretValueVisibilityButton(model: model, host: host)
+            .secretControlFocus(captureNavigation, "secretVisibility", order: 190, action: toggleValues)
     }
 
     private var editorRows: some View {
@@ -157,12 +186,12 @@ import WorkLogCore
                                 .worklogHelp("현재 행 삭제 · 저장하면 이전 버전에서 복원 가능", keys: "⌘⇧⌫")
                         }.frame(minHeight: 34)
                         if model.duplicateRowIds.contains(rowID) {
-                            Label("중복 key · 수정 후 저장하세요", systemImage: "exclamationmark.circle")
-                                .font(.callout).foregroundStyle(WorkLogTheme.text)
+                            SecretEditorWarningLabel(message: "중복 key · 수정 후 저장하세요",
+                                                     systemImage: "exclamationmark.circle")
                         }
                         if model.maskedRowIds.contains(rowID) {
-                            Label("가림 문자만 있는 값은 저장하지 않습니다 · 실제 값을 입력하세요", systemImage: "exclamationmark.triangle")
-                                .font(.callout).foregroundStyle(WorkLogTheme.text)
+                            SecretEditorWarningLabel(message: "가림 문자만 있는 값은 저장하지 않습니다 · 실제 값을 입력하세요",
+                                                     systemImage: "exclamationmark.triangle")
                         }
                     }.padding(.vertical, 3).id(rowID)
                     Divider()
@@ -181,31 +210,32 @@ import WorkLogCore
                 pasteExpanded.toggle()
             } label: {
                 Label("여러 줄 붙여넣기", systemImage: pasteExpanded ? "chevron.down" : "chevron.right")
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(.plain)
             .secretControlFocus(captureNavigation, "secretPasteToggle", order: rowControlsOrder + 1,
                                 action: { pasteExpanded.toggle() })
             .accessibilityValue(pasteExpanded ? "펼쳐짐" : "접힘")
+            .accessibilityHint(pasteExpanded ? "붙여넣기 입력 접기" : "붙여넣기 입력 펼치기")
+            .worklogHelp(pasteExpanded ? "여러 줄 붙여넣기 접기" : "여러 줄 붙여넣기 펼치기")
             if pasteExpanded {
             VStack(alignment: .leading, spacing: 8) {
-                Text("A=B 또는 A : B 형식의 텍스트를 붙여 넣으세요. 첫 구분자 뒤는 값 전체로 보존합니다.").foregroundStyle(.secondary)
+                Text("A=B 또는 A : B 형식의 텍스트를 붙여 넣으세요. 첫 구분자 뒤는 값 전체로 보존합니다.")
+                    .foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 Group {
                     if model.showsValues && model.canEdit(from: host) {
                         TextEditor(text: $model.pasteText).frame(height: 90).accessibilityLabel("붙여넣을 텍스트")
                     } else {
                         SecureField("여러 줄 텍스트 붙여넣기", text: $model.pasteText)
                             .accessibilityLabel("붙여넣을 가려진 텍스트")
+                            .accessibilityHint("여러 줄 붙여넣기 입력")
                     }
                 }
                 .modifier(fieldFocus(.paste, id: "secretPaste", order: rowControlsOrder + 2))
-                HStack {
-                    Button("클립보드에서 분리 미리보기", action: previewClipboard)
-                        .secretControlFocus(captureNavigation, "secretClipboardPreview", order: rowControlsOrder + 3,
-                                            action: previewClipboard)
-                    Button("입력 분리 미리보기") { model.makePastePreview() }
-                        .secretControlFocus(captureNavigation, "secretInputPreview", order: rowControlsOrder + 4,
-                                            action: { model.makePastePreview() })
-                        .disabled(model.pasteText.isEmpty)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { pastePreviewActions }
+                    VStack(alignment: .leading, spacing: 8) { pastePreviewActions }
                 }
                 ForEach(model.preview.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 4) {
@@ -226,24 +256,43 @@ import WorkLogCore
                             .modifier(fieldFocus(.previewValue(index), id: "secretPreviewValue:\(index)", order: rowControlsOrder + 6 + index * 2))
                         }
                         if model.preview.indices.contains(index), model.preview[index].ambiguous {
-                            Label("구분이 모호해 원문 전체를 값으로 보존했습니다. 확인하세요.", systemImage: "exclamationmark.circle")
-                                .font(.caption)
+                            SecretEditorWarningLabel(message: "구분이 모호해 원문 전체를 값으로 보존했습니다. 확인하세요.",
+                                                     systemImage: "exclamationmark.circle", font: .caption)
                         }
                     }
                 }
                 if !model.preview.isEmpty {
-                    HStack {
-                        Button("표에 행 추가") { model.appendPreview() }
-                            .secretControlFocus(captureNavigation, "secretAppendPreview", order: actionControlsOrder - 2,
-                                                action: { model.appendPreview() })
-                        Button("붙여넣기 취소") { model.cancelPreview() }
-                            .secretControlFocus(captureNavigation, "secretCancelPreview", order: actionControlsOrder - 1,
-                                                action: { model.cancelPreview() })
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { pasteAppendActions }
+                        VStack(alignment: .leading, spacing: 8) { pasteAppendActions }
                     }
                 }
             }.padding(.top, 8)
             }
         }
+    }
+
+    @ViewBuilder private var pastePreviewActions: some View {
+        Button("클립보드에서 분리 미리보기", action: previewClipboard)
+            .secretControlFocus(captureNavigation, "secretClipboardPreview", order: rowControlsOrder + 3,
+                                action: previewClipboard)
+            .worklogHelp("클립보드의 텍스트를 key·값 행으로 분리해 미리보기")
+        Button("입력 분리 미리보기") { model.makePastePreview() }
+            .secretControlFocus(captureNavigation, "secretInputPreview", order: rowControlsOrder + 4,
+                                action: { model.makePastePreview() })
+            .disabled(model.pasteText.isEmpty)
+            .worklogHelp("입력한 텍스트를 key·값 행으로 분리해 미리보기")
+    }
+
+    @ViewBuilder private var pasteAppendActions: some View {
+        Button("표에 행 추가") { model.appendPreview() }
+            .secretControlFocus(captureNavigation, "secretAppendPreview", order: actionControlsOrder - 2,
+                                action: { model.appendPreview() })
+            .worklogHelp("미리보기 행을 표에 추가")
+        Button("붙여넣기 취소") { model.cancelPreview() }
+            .secretControlFocus(captureNavigation, "secretCancelPreview", order: actionControlsOrder - 1,
+                                action: { model.cancelPreview() })
+            .worklogHelp("붙여넣기 미리보기 취소")
     }
 
     @ViewBuilder private var editorActions: some View {
@@ -267,6 +316,8 @@ import WorkLogCore
         }
         if model.selectedId != nil, let onMoveToTrash {
             Button("휴지통으로 이동…", role: .destructive, action: onMoveToTrash)
+                .focusable()
+                .worklogKeyboardActivation(onMoveToTrash)
                 .worklogHelp("항목과 이전 버전을 휴지통으로 이동")
         }
     }
@@ -366,6 +417,28 @@ import WorkLogCore
         guard cells.indices.contains(next) else { return .ignored }
         focusedField = cells[next]
         return .handled
+    }
+}
+
+/// Validation copy for the Secret editor: the icon honors increased contrast
+/// while the text carries the warning without relying on color alone.
+@MainActor private struct SecretEditorWarningLabel: View {
+    let message: String
+    var systemImage = "exclamationmark.triangle"
+    var tone: StatusTone = .warning
+    var font: Font = .callout
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Label {
+            Text(message).foregroundStyle(WorkLogTheme.text)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : tone.color)
+                .accessibilityHidden(true)
+        }
+        .font(font)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
