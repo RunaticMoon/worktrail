@@ -179,6 +179,22 @@ final class ReportFactsBuilderTests: XCTestCase {
         XCTAssertNotEqual(try ReportFactsBuilder.digest(changed), digest)
     }
 
+    func testLegacySnapshotDigestStillMatchesUnchangedFacts() throws {
+        let (_, builder) = try makeFixtureBuilder()
+        let facts = try builder.submissionFacts(reportDate: reportDate, knownAt: fixtureNow())
+        let current = try ReportFactsBuilder.digest(facts)
+        let legacy = try ReportFactsBuilder.legacyDigest(facts)
+        XCTAssertNotEqual(legacy, current, "새 링크·체크리스트 필드가 digest 형식을 바꾼다")
+        XCTAssertTrue(try ReportFactsBuilder.matchesSnapshotDigest(current, facts: facts))
+        XCTAssertTrue(try ReportFactsBuilder.matchesSnapshotDigest(legacy, facts: facts),
+                      "이전 앱이 저장한 스냅샷 digest도 같은 원본이면 일치해야 한다")
+
+        var changed = facts
+        changed.tasks[0].title += " 변경"
+        XCTAssertFalse(try ReportFactsBuilder.matchesSnapshotDigest(legacy, facts: changed))
+        XCTAssertFalse(try ReportFactsBuilder.matchesSnapshotDigest(current, facts: changed))
+    }
+
     // MARK: 9. TIME-T03 — 월요일 00:00 effectiveDate 10-05 사건은 지난주에 없음
 
     func testMondayEventNotIncludedInPreviousWeek() throws {

@@ -209,9 +209,12 @@ public final class TemplateStore {
             submissionDraft의 모든 항목을 한 번씩 유지한다. 항목을 새로 만들거나 합치거나 나누거나 삭제하지 않는다.
             각 항목의 itemId, category, taskIds, projectIds, planItemIds를 submissionDraft와 동일하게 보존한다. 임의 ID나 예시 ID를 만들거나 다른 업무의 ID로 바꾸지 않는다.
             항목의 text만 업무 제목과 관련 근거를 바탕으로 간결하게 다듬는다. 상태만 변경한 업무도 보고 대상이며, evidenceIds가 []라고 항목을 삭제하지 않는다. 근거가 없으면 수행 내용이나 결과를 덧붙이지 않는다.
-            taskIds가 []인 항목은 업무로 등록하지 않은 GitHub·Jira 이슈다. facts.issues에서 evidenceIds가 같은 이슈의 title과 detail, 근거 원문을 바탕으로 무엇을 했는지 쓰고, 이슈 이름(PAY-12, repo#42)은 text에 남긴다. taskIds는 []로 두고 evidenceIds를 비우지 않는다.
+            taskIds가 []인 항목은 업무로 등록하지 않은 GitHub·Jira 이슈다. facts.issues에서 evidenceIds가 같은 이슈의 title과 detail, 근거 원문을 바탕으로 무엇을 했는지 쓰고, taskIds는 []로 두고 evidenceIds를 비우지 않는다. 링크가 있으면 앱이 종류 이름으로 표시하므로 문장에 이슈 이름(PAY-12, repo#42)이나 URL을 중복해 넣지 않는다. 링크가 없으면 원본을 찾을 수 있게 이슈 이름을 남긴다.
             업무 항목의 evidenceIds에 GitHub·Jira 근거가 있으면 그 작업 내용도 text에 반영한다.
-            evidenceIds에는 해당 항목의 submissionDraft.evidenceIds나 해당 업무의 facts.sources ID만 사용한다. 메모는 facts.memoLinksAccepted에서 해당 업무에 승인된 연결을 확인한 경우에만 항목 근거로 사용한다.
+            세부작업은 각 항목의 subitems에 submissionDraft의 subitems와 같은 순서·개수로 text만 다듬는다. 세부작업의 category·taskIds·planItemIds·evidenceIds·links는 앱이 유지하므로 바꾸거나 추가·삭제하지 않는다.
+            groupings는 업무에 연결되지 않은 PR·이슈(taskIds가 []) 항목을 다른 항목 아래 세부작업으로 묶는 제안에만 쓴다. parentItemId와 childItemIds는 submissionDraft의 항목 itemId만 쓰고, 기존 업무 항목이나 세부작업이 있는 항목을 옮기지 않는다. 묶음은 두 단계까지만 하며 순환·중첩을 만들지 않는다. 묶어도 항목의 category·taskIds·projectIds·planItemIds·evidenceIds를 바꾸지 않고 업무를 새로 만들지 않는다.
+            evidenceIds에는 해당 항목의 submissionDraft.evidenceIds나 해당 업무의 facts.sources ID만 사용하고, submissionDraft 항목의 기존 evidenceIds는 빼지 않는다. 메모는 facts.memoLinksAccepted에서 해당 업무에 승인된 연결을 확인한 경우에만 항목 근거로 사용한다.
+            링크와 `  ㄴ` 들여쓰기·URL 표기는 앱이 붙인다. 문장에 긴 URL을 넣지 않는다.
             독립 메모, 기록 없음, 확정 계획 없음 같은 안내는 reviewNotes에만 작성한다. 이 내용을 완료·진행·예정 항목으로 만들거나 임의 업무에 연결하지 않는다.
             submissionDraft의 reviewNotes도 보존한다. 제출할 항목이 없으면 groups를 []로 두고 이유를 reviewNotes에 적는다.
             category는 completed / in_progress / planned만 사용한다. 완료·진행·예정 표기는 앱이 렌더링한다.

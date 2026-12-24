@@ -169,7 +169,7 @@ public final class ReportService {
         if mode == .automatic,
            let latest = try store.bundle(reportId: report.id).latest,
            let snapshot = try repo.sourceSnapshot(id: latest.sourceSnapshotId),
-           snapshot.digest == (try ReportFactsBuilder.digest(allFacts)) {
+           try ReportFactsBuilder.matchesSnapshotDigest(snapshot.digest, facts: allFacts) {
             let outcome = try save(deterministic.draft)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: deterministic.findings, aiJobStatus: nil,
@@ -350,32 +350,25 @@ public final class ReportService {
         -> Result<(draft: StructuredDraft, findings: [ValidationFinding]), Error> {
         Result {
             let raw = output.rawJSON.trimmingCharacters(in: .whitespacesAndNewlines)
-            switch try decodeStructured(raw, family: facts.family) {
-            case .submission(var submission):
+            switch facts.family {
+            case .submission:
                 guard let seed else {
-                    let draft = StructuredDraft.submission(submission)
-                    return (draft, validate(draft, facts: facts))
+                    throw WorkLogError.validation("제출용 주간보고의 앱 초안이 없습니다.")
                 }
+                let response = try StableJSON.decode(SubmissionAIOutput.self, from: raw)
+                let applied = SubmissionAIContract.apply(response, seed: seed, facts: facts)
+                var submission = applied.draft
                 // 보류·취소 등 앱이 계산한 검토 안내는 AI가 생략해도 유지한다.
                 var notes = seed.reviewNotes
                 for note in submission.reviewNotes where !notes.contains(note) { notes.append(note) }
                 submission.reviewNotes = notes
                 let draft = StructuredDraft.submission(submission)
-                return (draft, validate(draft, facts: facts)
-                        + SubmissionAIContract.validate(draft: submission, seed: seed, facts: facts))
-            case .performance(let performance):
+                return (draft, applied.findings + validate(draft, facts: facts))
+            case .performance:
+                let performance = try StableJSON.decode(PerformanceDraft.self, from: raw)
                 let draft = StructuredDraft.performance(PerformanceValidator.normalized(performance, facts: facts))
                 return (draft, validate(draft, facts: facts))
             }
-        }
-    }
-
-    private func decodeStructured(_ rawJSON: String, family: ReportFamily) throws -> StructuredDraft {
-        switch family {
-        case .submission:
-            return .submission(try StableJSON.decode(SubmissionDraft.self, from: rawJSON))
-        case .performance:
-            return .performance(try StableJSON.decode(PerformanceDraft.self, from: rawJSON))
         }
     }
 
@@ -401,9 +394,15 @@ public final class ReportService {
         switch draft {
         case .submission(let structured):
             return structured.groups.flatMap(\.items).flatMap { item in
-                item.evidenceIds.map {
+                let own = item.evidenceIds.map {
                     DraftEvidence(itemId: item.itemId, taskId: item.taskIds.first, sourceId: $0)
                 }
+                let nested = item.subitems.flatMap { subitem in
+                    subitem.evidenceIds.map {
+                        DraftEvidence(itemId: item.itemId, taskId: subitem.taskIds.first, sourceId: $0)
+                    }
+                }
+                return own + nested
             }
         case .performance(let structured):
             return structured.sections.flatMap(\.items).flatMap { item in

@@ -371,7 +371,7 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
         XCTAssertEqual(outputSchema, instructionsSchema)
         XCTAssertEqual(outputSchema["type"]?.stringValue, "object")
         XCTAssertEqual(Set(outputSchema["required"]?.arrayValue?.compactMap(\.stringValue) ?? []),
-                       Set(["schemaVersion", "jobType", "groups", "reviewNotes", "warnings"]))
+                       Set(["schemaVersion", "jobType", "groups", "reviewNotes", "warnings", "groupings"]))
     }
 
     func testMalformedProseAndMissingRequiredArraysStillSaveFallback() async throws {

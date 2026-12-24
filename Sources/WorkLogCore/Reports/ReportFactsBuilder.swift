@@ -86,11 +86,15 @@ public final class ReportFactsBuilder: @unchecked Sendable {
             .map { AcceptedMemoLink(memoId: $0.memoId, taskId: $0.taskId) }
 
         let allProjects = try repo.projects().map { FactProject(id: $0.id, name: $0.name) }
-        let sourceURLs = Dictionary(sources.map { ($0.id, $0.sourceUrls) }, uniquingKeysWith: { first, _ in first })
+        let sourceURLs = Dictionary(sources.map { ($0.id, Set($0.links.map(\.url))) },
+                                    uniquingKeysWith: { first, _ in first })
         let issues = ReportIssueBuilder.build(
             records: collected, tasks: factTasks,
             taskURLs: Dictionary(uniqueKeysWithValues: factTasks.map { task in
-                (task.id, Set(task.activitySourceIds.flatMap { sourceURLs[$0] ?? [] }))
+                let urls = task.links.map(\.url)
+                    + task.checklist.flatMap { $0.links.map(\.url) }
+                    + task.activitySourceIds.flatMap { sourceURLs[$0] ?? [] }
+                return (task.id, Set(urls))
             }),
             acceptedLinks: memoLinksAccepted, projects: allProjects)
 
@@ -138,6 +142,28 @@ public final class ReportFactsBuilder: @unchecked Sendable {
     /// generatedAt·knownAt을 제외한 내용의 SHA256 hex (StableJSON). 원본 변화 감지·스냅샷 digest용.
     /// knownAt은 필터링 기준일 뿐 내용이 아니므로, 필터 결과(포함된 원본)가 같으면 digest가 같아야 한다.
     public static func digest(_ facts: ReportFacts) throws -> String {
+        let data = try StableJSON.encode(normalizedForDigest(facts))
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 이 변경 전 앱이 저장한 스냅샷 digest와 같은 원본인지 비교한다.
+    /// 새 스냅샷은 현재 필드를 모두 담은 digest를, 이전 스냅샷은 새 필드가 없던 형식의 digest를 쓴다.
+    public static func matchesSnapshotDigest(_ storedDigest: String, facts: ReportFacts) throws -> Bool {
+        if storedDigest == (try digest(facts)) { return true }
+        return storedDigest == (try legacyDigest(facts))
+    }
+
+    /// 새 링크·체크리스트 완료 시점 필드가 생기기 전 형식의 digest. 이전 저장 스냅샷 호환에만 쓴다.
+    static func legacyDigest(_ facts: ReportFacts) throws -> String {
+        let data = try StableJSON.encode(normalizedForDigest(facts))
+        let object = try JSONSerialization.jsonObject(with: data)
+        let stripped = strippingLinkFields(object)
+        let legacy = try JSONSerialization.data(withJSONObject: stripped,
+                                                options: [.sortedKeys, .withoutEscapingSlashes])
+        return SHA256.hash(data: legacy).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func normalizedForDigest(_ facts: ReportFacts) -> ReportFacts {
         var normalized = facts
         normalized.generatedAt = Date(timeIntervalSince1970: 0)
         normalized.knownAt = Date(timeIntervalSince1970: 0)
@@ -145,8 +171,20 @@ public final class ReportFactsBuilder: @unchecked Sendable {
         normalized.issues = nil
         let referenced = Set(facts.tasks.flatMap(\.projectIds) + facts.sources.flatMap(\.projectIds))
         if facts.issues != nil { normalized.projects.removeAll { !referenced.contains($0.id) } }
-        let data = try StableJSON.encode(normalized)
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return normalized
+    }
+
+    private static func strippingLinkFields(_ value: Any) -> Any {
+        if var dictionary = value as? [String: Any] {
+            for key in ["links", "completedOn", "completedInRange"] {
+                dictionary.removeValue(forKey: key)
+            }
+            return dictionary.mapValues(strippingLinkFields)
+        }
+        if let array = value as? [Any] {
+            return array.map(strippingLinkFields)
+        }
+        return value
     }
 
     // MARK: - 내부
@@ -178,8 +216,14 @@ public final class ReportFactsBuilder: @unchecked Sendable {
         }
 
         let checklist = try repo.checklistItems(taskId: task.id).map { item in
-            FactChecklistItem(id: item.id, text: item.text, projectIds: item.projectIds,
-                              doneAtCutoff: cutoffReplay.checklistStatus(item.id) == .completed)
+            let completionDates = StateReplay.completionDates(
+                scopeType: .checklistItem, scopeId: item.id, allEvents, knownAt: knownAt, through: through)
+            return FactChecklistItem(
+                id: item.id, text: item.text, projectIds: item.projectIds,
+                doneAtCutoff: cutoffReplay.checklistStatus(item.id) == .completed,
+                completedOn: completionDates.max(),
+                completedInRange: completionDates.contains { range.contains($0) },
+                links: FactLinkBuilder.links(stored: [], text: item.text))
         }
 
         let completionDatesInRange = StateReplay.completionDates(taskId: task.id, allEvents,
@@ -203,12 +247,18 @@ public final class ReportFactsBuilder: @unchecked Sendable {
         let activitySourceIds = rangeActivities.filter { $0.taskId == task.id }
             .map { FactSource.activityId($0.id) }
 
+        let taskLinks = FactLinkBuilder.links(
+            stored: try repo.links(ownerType: .task, ownerId: task.id)
+                .filter { $0.createdAt <= knownAt }.map(\.url),
+            text: task.title)
+
         return FactTask(id: task.id, title: task.title, trackingMode: task.projectTrackingMode,
                         statusAtStart: startReplay.taskStatus(task.id), statusAtCutoff: cutoffReplay.taskStatus(task.id),
                         projectIds: projectIds, projectStatuses: projectStatuses, dueOn: task.dueOn,
                         firstStartedOn: StateReplay.firstStartedOn(taskId: task.id, allEvents, knownAt: knownAt),
                         completionDatesInRange: completionDatesInRange, reopenedInRange: reopenedInRange,
-                        eventsInRange: eventsInRange, checklist: checklist, activitySourceIds: activitySourceIds)
+                        eventsInRange: eventsInRange, checklist: checklist, activitySourceIds: activitySourceIds,
+                        links: taskLinks)
     }
 
     private func makeSources(range: DateRange, rangeActivities: [Activity],
@@ -218,23 +268,28 @@ public final class ReportFactsBuilder: @unchecked Sendable {
         let protected = try TaskDisclosurePolicy(repo: repo).protectedTaskIDs()
 
         for activity in rangeActivities {
-            let urls = try repo.links(ownerType: .activity, ownerId: activity.id).map(\.url)
+            let urls = try repo.links(ownerType: .activity, ownerId: activity.id)
+                .filter { $0.createdAt <= knownAt }.map(\.url)
             sources.append(FactSource(id: FactSource.activityId(activity.id), kind: .activity,
                                       revision: activity.revision, recordedAt: activity.recordedAt,
                                       workDate: activity.workDate, taskId: activity.taskId,
                                       projectIds: activity.projectIds, text: activity.body,
-                                      sourceUrls: urls, urlBodyFetched: false))
+                                      sourceUrls: urls, urlBodyFetched: false,
+                                      links: FactLinkBuilder.links(stored: urls, text: activity.body)))
         }
 
         for memo in try repo.memos(in: range, includingImported: true).filter({ $0.recordedAt <= knownAt }) {
-            let urls = try repo.links(ownerType: .memo, ownerId: memo.id).map(\.url)
+            let urls = try repo.links(ownerType: .memo, ownerId: memo.id)
+                .filter { $0.createdAt <= knownAt }.map(\.url)
             let imported = try repo.importedActivityRecord(id: memo.id)
             if let imported { collected.append(imported) }
             let kind: FactSourceKind = imported.flatMap { FactSourceKind(rawValue: $0.source.rawValue) } ?? .memo
+            let extra = imported.map { [$0.sourceURL] } ?? []
             sources.append(FactSource(id: FactSource.memoId(memo.id), kind: kind,
                                       revision: memo.revision, recordedAt: memo.recordedAt,
                                       workDate: memo.workDate, taskId: nil, projectIds: memo.projectIds,
-                                      text: memo.body, sourceUrls: urls, urlBodyFetched: false))
+                                      text: memo.body, sourceUrls: urls, urlBodyFetched: false,
+                                      links: FactLinkBuilder.links(stored: urls, text: memo.body, extra: extra)))
         }
 
         let supplements = try repo.supplements(overlapping: range)
@@ -244,7 +299,8 @@ public final class ReportFactsBuilder: @unchecked Sendable {
             sources.append(FactSource(id: FactSource.supplementId(supplement.id), kind: .supplement,
                                       revision: 1, recordedAt: supplement.recordedAt, workDate: nil,
                                       applies: supplement.applies, taskId: supplement.taskId,
-                                      projectIds: [], text: text, sourceUrls: [], urlBodyFetched: false))
+                                      projectIds: [], text: text, sourceUrls: [], urlBodyFetched: false,
+                                      links: FactLinkBuilder.links(stored: [], text: text)))
         }
 
         sources.sort { lhs, rhs in

@@ -114,7 +114,11 @@ final class ReportIssueTests: XCTestCase {
         XCTAssertEqual(taskItem.category, .inProgress, "이슈가 끝나도 업무 상태를 바꾸지 않는다")
         let issueItem = try XCTUnwrap(items.first { $0.taskIds.isEmpty })
         XCTAssertEqual(issueItem.category, .completed)
-        XCTAssertTrue(issueItem.text.contains("로그인 개선 (web#3)"))
+        XCTAssertEqual(issueItem.text, "로그인 개선", "링크가 있으면 문장 속 repo#번호 중복 표기를 뺀다")
+        XCTAssertEqual(issueItem.links, [FactLink(url: "https://git.example.test/org/web/pull/3", kind: "pr")])
+        XCTAssertEqual(taskItem.links, [FactLink(url: "https://jira.example.test/browse/PAY-12", kind: "jira")],
+                       "제목이 같은 Jira 이슈는 세부작업 없이 상위 줄 링크가 된다")
+        XCTAssertTrue(taskItem.subitems.isEmpty)
         XCTAssertFalse(version.content.contains("개인 메모 원문"))
         XCTAssertFalse(SubmissionValidator.validate(draft, facts: result.facts).contains { $0.severity == .error })
         XCTAssertTrue(draft.reviewNotes.contains { $0.contains("PAY-12") && $0.hasPrefix("상태 확인") })
@@ -149,6 +153,34 @@ final class ReportIssueTests: XCTestCase {
         stripped.groups[0].items[0].evidenceIds = []
         XCTAssertTrue(SubmissionAIContract.validate(draft: stripped, seed: seed, facts: facts).contains { $0.code == "ai_submission_missing_evidence" })
         XCTAssertTrue(SubmissionValidator.validate(stripped, facts: facts).contains { $0.code == "missing_task" })
+    }
+
+    func testSubmissionAIKeepsAppOwnedLinksAndSubitemsWhenOutputOmitsThem() async throws {
+        let provider = IssueScriptedProvider()
+        let env = try environment(provider)
+        let task = try env.tasks.createTask(
+            title: "결제 이관", initialStatus: .inProgress, workDate: workDay,
+            checklist: ["다리 제거 https://git.example.test/org/repo/pull/218"],
+            links: ["https://git.example.test/org/repo/pull/217"])
+        let checklist = try XCTUnwrap(try env.repo.checklistItems(taskId: task.id).first)
+        try env.tasks.setChecklistItem(itemId: checklist.id, done: true, workDate: workDay)
+
+        let facts = try env.factsBuilder.submissionFacts(reportDate: monday, knownAt: env.repo.clock.now())
+            .reportable().facts
+        let seed = SubmissionComposer.compose(facts)
+        var ai = seed
+        ai.groups[0].items[0].text = "다듬은 문장"
+        ai.groups[0].items[0].links = []
+        ai.groups[0].items[0].subitems = []
+        provider.outputs = [try StableJSON.string(ai)]
+
+        let result = try await env.reports.generateSubmission(reportDate: monday, mode: .userRequested, useAI: true)
+        XCTAssertFalse(result.usedFallback, "\(result.findings)")
+        guard case .created(let version) = result.outcome else { return XCTFail("\(result.outcome)") }
+        XCTAssertTrue(version.content.contains(
+            "다듬은 문장 [pr](https://git.example.test/org/repo/pull/217)"))
+        XCTAssertTrue(version.content.contains(
+            "  ㄴ 완료 다리 제거 [pr](https://git.example.test/org/repo/pull/218)"))
     }
 
     // MARK: - 상세 리포트
