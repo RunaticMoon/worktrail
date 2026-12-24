@@ -28,6 +28,16 @@ public struct AIConnectionSettings: Codable, Equatable, Sendable {
         }
         return url
     }
+    /// Effort values the DeepSeek API documents. Its model list does not report them.
+    public static let deepSeekEfforts = ["none", "low", "high", "max"]
+    /// DeepSeek's own API. Another server may host a DeepSeek model with different limits and parameters.
+    public var isDeepSeekAPI: Bool {
+        kind == .openAICompatible && (try? endpoint())?.host?.lowercased() == "api.deepseek.com"
+    }
+    /// What DeepSeek uses for a task without a saved choice: its default is high, which only slows short tasks down.
+    public static func deepSeekAutomaticEffort(for type: AIJobType) -> String {
+        AITaskProfiles.recommendedEffort(for: type) == "low" ? "low" : "high"
+    }
     public func credentialAccount() throws -> String {
         let url = try endpoint()
         return "openai-compatible:" + url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

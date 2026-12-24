@@ -96,8 +96,7 @@ public enum AIConnectionSummary: Equatable, Sendable {
                 errors.append("현재 목록에 없는 모델이 선택되어 있습니다. 작업별 AI 설정에서 모델을 다시 선택하세요.")
                 break
             }
-            if let effort = profile.effort, let model = aiTaskProfiles.selectedModel(for: type),
-               !model.supportedEfforts.contains(effort) {
+            if let effort = profile.effort, let supported = supportedEfforts(for: type), !supported.contains(effort) {
                 errors.append("선택한 모델에서 지원하지 않는 추론 강도가 있습니다. 작업별 AI 설정을 확인하세요.")
                 break
             }
@@ -249,8 +248,7 @@ public enum AIConnectionSummary: Equatable, Sendable {
     public func effortSelection(for type: AIJobType) -> String { aiTaskProfiles[type].effort ?? "" }
     public func setModel(_ value: String, for type: AIJobType) {
         aiTaskProfiles[type].model = value.isEmpty ? nil : value
-        if let effort = aiTaskProfiles[type].effort,
-           let model = aiTaskProfiles.selectedModel(for: type), !model.supportedEfforts.contains(effort) {
+        if let effort = aiTaskProfiles[type].effort, let supported = supportedEfforts(for: type), !supported.contains(effort) {
             aiTaskProfiles[type].effort = nil
         }
     }
@@ -273,13 +271,18 @@ public enum AIConnectionSummary: Equatable, Sendable {
         }
         return options
     }
+    /// nil when the selected model is unknown, so a saved choice cannot be judged.
+    private func supportedEfforts(for type: AIJobType) -> [String]? {
+        if aiConnection.isDeepSeekAPI { return AIConnectionSettings.deepSeekEfforts }
+        return aiTaskProfiles.selectedModel(for: type)?.supportedEfforts
+    }
     public func effortOptions(for type: AIJobType) -> [AIEffortOption] {
         var automaticProfiles = aiTaskProfiles
         automaticProfiles[type].effort = nil
-        let automaticEffort = automaticProfiles.executionProfile(for: type).effort
-            .map(AITaskProfiles.effortTitle) ?? "모델 기본값"
+        let automaticEffort = (aiConnection.isDeepSeekAPI ? AIConnectionSettings.deepSeekAutomaticEffort(for: type)
+            : automaticProfiles.executionProfile(for: type).effort).map(AITaskProfiles.effortTitle) ?? "모델 기본값"
         var options = [AIEffortOption(id: "", title: "자동 · \(automaticEffort)")]
-        options += (aiTaskProfiles.selectedModel(for: type)?.supportedEfforts ?? []).map {
+        options += (supportedEfforts(for: type) ?? []).map {
             AIEffortOption(id: $0, title: "\(AITaskProfiles.effortTitle($0)) (\($0))")
         }
         if let effort = aiTaskProfiles[type].effort, !options.contains(where: { $0.id == effort }) {
@@ -300,7 +303,10 @@ public enum AIConnectionSummary: Equatable, Sendable {
         case .performanceReport: purpose = "기간 전체의 근거와 성과를 깊이 있게 종합합니다."
         }
         if aiConnection.kind == .openAICompatible {
-            return purpose + " 적용: \(aiTaskProfiles[type].model ?? aiConnection.model) · API 모델 기본 추론 설정."
+            let effort = aiTaskProfiles[type].effort
+                ?? (aiConnection.isDeepSeekAPI ? AIConnectionSettings.deepSeekAutomaticEffort(for: type) : nil)
+            return purpose + " 적용: \(aiTaskProfiles[type].model ?? aiConnection.model) · "
+                + (effort.map { "추론 \(AITaskProfiles.effortTitle($0))." } ?? "API 모델 기본 추론 설정.")
         }
         guard let model = aiTaskProfiles.selectedModel(for: type) else {
             if let model = aiTaskProfiles[type].model {

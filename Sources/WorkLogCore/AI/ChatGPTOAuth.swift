@@ -54,9 +54,11 @@ public protocol ChatGPTHTTPTransport: Sendable {
 
 /// Bounded response collection and redirect rejection protect credentials and memory.
 public struct ChatGPTURLSessionTransport: ChatGPTHTTPTransport {
-    public init() {}
+    /// Limit for the whole exchange. Silence is limited separately, by the request's own timeout.
+    private let totalTimeout: TimeInterval
+    public init(totalTimeout: TimeInterval = 660) { self.totalTimeout = totalTimeout }
     public func send(_ request: URLRequest) async throws -> ChatGPTHTTPResponse {
-        try await ChatGPTHTTPDownload(request: request).run()
+        try await ChatGPTHTTPDownload(request: request, totalTimeout: totalTimeout).run()
     }
 }
 
@@ -71,7 +73,8 @@ private final class ChatGPTHTTPDownload: NSObject, URLSessionDataDelegate, @unch
     private var completed = false
     private var cancelled = false
     private let maximumBytes = 16 * 1_024 * 1_024
-    init(request: URLRequest) { self.request = request }
+    private let totalTimeout: TimeInterval
+    init(request: URLRequest, totalTimeout: TimeInterval) { self.request = request; self.totalTimeout = totalTimeout }
     func run() async throws -> ChatGPTHTTPResponse {
         try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
@@ -83,7 +86,7 @@ private final class ChatGPTHTTPDownload: NSObject, URLSessionDataDelegate, @unch
                 }
                 let config = URLSessionConfiguration.ephemeral
                 config.httpCookieStorage = nil; config.urlCache = nil
-                config.timeoutIntervalForRequest = 600; config.timeoutIntervalForResource = 660
+                config.timeoutIntervalForRequest = 600; config.timeoutIntervalForResource = totalTimeout
                 let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
                 let task = session.dataTask(with: request)
                 self.session = session; self.task = task; self.continuation = continuation

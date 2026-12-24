@@ -14,8 +14,11 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
     private let retryDelays: [Double]
     private var jobs: [String: Task<AIJobOutput, Error>] = [:]
 
+    /// DeepSeek may queue a request for 10 minutes, sending blank lines, before it starts to write a long answer.
+    public static let totalTimeout: TimeInterval = 1_800
+
     public init(settings: AIConnectionSettings, credentials: any ServiceCredentialStore,
-                transport: any ChatGPTHTTPTransport = ChatGPTURLSessionTransport(),
+                transport: any ChatGPTHTTPTransport = ChatGPTURLSessionTransport(totalTimeout: OpenAICompatibleProvider.totalTimeout),
                 blockedSkillPathPrefixes: [String] = [],
                 profileResolver: (@Sendable (AIJobType) throws -> AITaskProfile)? = nil,
                 retryDelays: [Double] = [2, 8]) {
@@ -76,23 +79,47 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
             ]),
             "response_format": .object(["type": .string("json_object")])
         ]
-        if let effort = profile.effort { body["reasoning_effort"] = .string(effort) }
+        let isDeepSeek = settings.isDeepSeekAPI
+        if let effort = profile.effort ?? (isDeepSeek ? AIConnectionSettings.deepSeekAutomaticEffort(for: input.jobType) : nil) {
+            body["reasoning_effort"] = .string(effort)
+        }
         // DeepSeek stops at 8K (64K while thinking) output tokens unless told otherwise, which cuts
         // long reports in the middle of the JSON. Other servers reject limits above their own.
-        if try settings.endpoint().host?.lowercased() == "api.deepseek.com" { body["max_tokens"] = .number(131_072) }
+        if isDeepSeek { body["max_tokens"] = .number(131_072) }
         var request = try authorizedRequest(path: "chat/completions")
         request.httpMethod = "POST"; request.timeoutInterval = 600
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(JSONValue.object(body))
+        var response = try await send(request)
+        // A DeepSeek model behind another server keeps that server's default limit. Ask for more only
+        // after an answer was cut off, and keep the first response if the server refuses the limit.
+        if !isDeepSeek, model.lowercased().contains("deepseek"), Self.finishReason(response) == "length" {
+            body["max_tokens"] = .number(65_536)
+            request.httpBody = try JSONEncoder().encode(JSONValue.object(body))
+            let longer = try await send(request)
+            if longer.status == 200 { response = longer }
+        }
+        return try output(response, input: input, model: model)
+    }
+    /// 일시적인 오류와 끊긴 연결만 다시 보낸다. 시간 초과는 이미 오래 기다린 뒤이므로 다시 보내지 않는다.
+    private func send(_ request: URLRequest) async throws -> ChatGPTHTTPResponse {
         for delay in retryDelays {
-            let response = try await transport.send(request)
-            try Task.checkCancellation()
-            guard Self.isTransient(response) else { return try output(response, input: input, model: model) }
+            do {
+                let response = try await transport.send(request)
+                try Task.checkCancellation()
+                guard Self.isTransient(response) else { return response }
+            } catch let error as AIProviderError where error.errorClass == .network {
+                try Task.checkCancellation()
+            }
             try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }
         let response = try await transport.send(request)
         try Task.checkCancellation()
-        return try output(response, input: input, model: model)
+        return response
+    }
+    private static func finishReason(_ response: ChatGPTHTTPResponse) -> String? {
+        guard response.status == 200 else { return nil }
+        return (try? JSONDecoder().decode(JSONValue.self, from: response.body))?["choices"]?.arrayValue?.first?["finish_reason"]?.stringValue
     }
     private func output(_ response: ChatGPTHTTPResponse, input: AIJobInput, model: String) throws -> AIJobOutput {
         guard response.status == 200 else { throw Self.responseError(response) }
@@ -119,9 +146,12 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
         guard reason == "stop", let content = choice["message"]?["content"]?.stringValue else { return false }
         return content.allSatisfy(\.isWhitespace)
     }
-    /// JSON 모드를 지원하지 않는 호환 서버가 붙이는 코드 펜스만 벗긴다.
+    /// 호환 서버가 JSON 앞에 붙이는 추론 과정(<think>)과 코드 펜스만 벗긴다.
     static func unfenced(_ content: String) -> String {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("<think>"), let end = trimmed.range(of: "</think>") {
+            trimmed = trimmed[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard trimmed.hasPrefix("```"), trimmed.hasSuffix("```"), let newline = trimmed.firstIndex(of: "\n") else { return trimmed }
         return String(trimmed[trimmed.index(after: newline)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
