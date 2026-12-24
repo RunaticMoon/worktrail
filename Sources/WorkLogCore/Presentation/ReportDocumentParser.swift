@@ -155,10 +155,174 @@ public enum MarkdownDocumentParser {
     }
 }
 
+public enum SubmissionInlineSegment: Equatable, Sendable {
+    case text(String)
+    /// Markdown link syntax that is not an http/https link; render it without turning it into a link.
+    case literal(String)
+    case link(label: String, url: String)
+}
+
+/// Splits a submission line into visible text and clickable kind names.
+/// Only http/https markdown links become links; malformed or other schemes stay literal.
+public enum SubmissionInline {
+    public static func parse(_ source: String) -> [SubmissionInlineSegment] {
+        let characters = Array(source)
+        var segments: [SubmissionInlineSegment] = []
+        var text = ""
+        func flushText() {
+            guard !text.isEmpty else { return }
+            segments.append(.text(text))
+            text.removeAll(keepingCapacity: true)
+        }
+        var index = 0
+        while index < characters.count {
+            if characters[index] == "[",
+               let candidate = linkCandidate(in: characters, at: index) {
+                flushText()
+                if isWebURL(candidate.url) {
+                    segments.append(.link(label: candidate.label, url: candidate.url))
+                } else {
+                    segments.append(.literal(String(characters[index..<candidate.end])))
+                }
+                index = candidate.end
+                continue
+            }
+            text.append(characters[index])
+            index += 1
+        }
+        flushText()
+        return segments
+    }
+
+    public static func isWebURL(_ url: String) -> Bool {
+        guard !url.isEmpty, !url.contains(where: { $0.isWhitespace || $0.isNewline }) else { return false }
+        if let components = URLComponents(string: url),
+           let scheme = components.scheme?.lowercased(),
+           scheme == "http" || scheme == "https",
+           let host = components.host, !host.isEmpty {
+            return true
+        }
+        // URLComponents can reject non-ASCII paths; fall back to the authority host.
+        guard let separator = url.range(of: "://") else { return false }
+        let scheme = url[..<separator.lowerBound].lowercased()
+        guard scheme == "http" || scheme == "https" else { return false }
+        let rest = url[separator.upperBound...]
+        let authority = rest.prefix { !"/?#".contains($0) }
+        let hostPort = authority.split(separator: "@").last ?? authority
+        guard let host = hostPort.split(separator: ":").first, !host.isEmpty else { return false }
+        return true
+    }
+
+    private struct LinkCandidate {
+        let label: String
+        let url: String
+        let end: Int
+    }
+
+    private static func linkCandidate(in characters: [Character], at start: Int) -> LinkCandidate? {
+        var index = start + 1
+        var rawLabel: [Character] = []
+        var closedLabel = false
+        while index < characters.count {
+            let character = characters[index]
+            if character == "\\", index + 1 < characters.count {
+                rawLabel.append(character)
+                rawLabel.append(characters[index + 1])
+                index += 2
+                continue
+            }
+            if character == "]" {
+                closedLabel = true
+                break
+            }
+            if character.isNewline { return nil }
+            rawLabel.append(character)
+            index += 1
+        }
+        guard closedLabel, index + 1 < characters.count, characters[index + 1] == "(" else { return nil }
+        let label = unescapeLabel(rawLabel)
+        guard !label.isEmpty else { return nil }
+        let destinationStart = index + 2
+        guard destinationStart < characters.count else { return nil }
+        var url = ""
+        var end = destinationStart
+        if characters[destinationStart] == "<" {
+            var cursor = destinationStart + 1
+            var destination: [Character] = []
+            var closed = false
+            while cursor < characters.count {
+                let character = characters[cursor]
+                if character == ">" {
+                    closed = true
+                    break
+                }
+                if character.isNewline { return nil }
+                destination.append(character)
+                cursor += 1
+            }
+            guard closed, cursor + 1 < characters.count, characters[cursor + 1] == ")" else { return nil }
+            url = String(destination)
+            end = cursor + 2
+        } else {
+            var depth = 1
+            var destination: [Character] = []
+            var cursor = destinationStart
+            var closed = false
+            while cursor < characters.count {
+                let character = characters[cursor]
+                if character == "\\", cursor + 1 < characters.count,
+                   characters[cursor + 1] == "(" || characters[cursor + 1] == ")" {
+                    destination.append(characters[cursor + 1])
+                    cursor += 2
+                    continue
+                }
+                if character == "(" {
+                    depth += 1
+                    destination.append(character)
+                } else if character == ")" {
+                    depth -= 1
+                    if depth == 0 {
+                        closed = true
+                        break
+                    }
+                    destination.append(character)
+                } else if character.isWhitespace || character.isNewline {
+                    return nil
+                } else {
+                    destination.append(character)
+                }
+                cursor += 1
+            }
+            guard closed, !destination.isEmpty else { return nil }
+            url = String(destination)
+            end = cursor + 1
+        }
+        guard !url.isEmpty else { return nil }
+        return LinkCandidate(label: label, url: url, end: end)
+    }
+
+    private static func unescapeLabel(_ characters: [Character]) -> String {
+        var result = ""
+        var index = 0
+        while index < characters.count {
+            if characters[index] == "\\", index + 1 < characters.count,
+               "\\[]".contains(characters[index + 1]) {
+                result.append(characters[index + 1])
+                index += 2
+            } else {
+                result.append(characters[index])
+                index += 1
+            }
+        }
+        return result
+    }
+}
+
 public struct SubmissionDocumentLine: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case heading
         case item(status: TaskStatus, text: String)
+        case subitem(status: TaskStatus, text: String)
         case text
         case blank
     }
@@ -182,6 +346,9 @@ public enum SubmissionDocumentParser {
             } else if let item = item(line) {
                 kind = .item(status: item.status, text: item.text)
                 atGroupStart = false
+            } else if let subitem = subitem(line) {
+                kind = .subitem(status: subitem.status, text: subitem.text)
+                atGroupStart = false
             } else {
                 let nextIsItem = index + 1 < lines.count && item(lines[index + 1]) != nil
                 kind = atGroupStart && nextIsItem ? .heading : .text
@@ -196,20 +363,39 @@ public enum SubmissionDocumentParser {
         let body = parse(text).map { line -> String in
             switch line.kind {
             case .heading:
-                return "<h3 style=\"margin:20px 0 8px;white-space:pre-wrap\">\(escape(line.source))</h3>"
+                return "<h3 style=\"margin:20px 0 8px;white-space:pre-wrap\">\(inlineHTML(line.source))</h3>"
             case .item(let status, _):
                 // Escape the whole source and retain its spacing, including indentation.
-                guard let range = line.source.range(of: status.koreanLabel) else { return "<p>\(escape(line.source))</p>" }
-                let before = escape(String(line.source[..<range.lowerBound]))
-                let after = escape(String(line.source[range.upperBound...]))
+                guard let range = line.source.range(of: status.koreanLabel) else {
+                    return "<p>\(inlineHTML(line.source))</p>"
+                }
+                let before = inlineHTML(String(line.source[..<range.lowerBound]))
+                let after = inlineHTML(String(line.source[range.upperBound...]))
                 return "<p style=\"margin:4px 0;white-space:pre-wrap\">\(before)<strong>\(status.koreanLabel)</strong>\(after)</p>"
+            case .subitem(let status, _):
+                guard let range = line.source.range(of: status.koreanLabel) else {
+                    return "<p style=\"margin:4px 0 4px 24px;white-space:pre-wrap\">\(inlineHTML(line.source))</p>"
+                }
+                let after = inlineHTML(String(line.source[range.upperBound...]))
+                return "<p style=\"margin:4px 0 4px 24px;white-space:pre-wrap\"><strong>\(status.koreanLabel)</strong>\(after)</p>"
             case .text:
-                return "<p style=\"margin:4px 0;white-space:pre-wrap\">\(escape(line.source))</p>"
+                return "<p style=\"margin:4px 0;white-space:pre-wrap\">\(inlineHTML(line.source))</p>"
             case .blank:
                 return "<p style=\"margin:0\"><br></p>"
             }
         }.joined(separator: "\n")
         return "<!doctype html><html><head><meta charset=\"utf-8\"></head><body style=\"font-family:system-ui,sans-serif;font-size:14px\">\(body)</body></html>"
+    }
+
+    private static func inlineHTML(_ source: String) -> String {
+        SubmissionInline.parse(source).map { segment -> String in
+            switch segment {
+            case .text(let text), .literal(let text):
+                return escape(text)
+            case .link(let label, let url):
+                return "<a href=\"\(escape(url))\">\(escape(label))</a>"
+            }
+        }.joined()
     }
 
     private static func item(_ source: String) -> (status: TaskStatus, text: String)? {
@@ -223,6 +409,15 @@ public enum SubmissionDocumentParser {
             return (status, rest.trimmingCharacters(in: .whitespaces))
         }
         return nil
+    }
+
+    /// `  ㄴ 완료 ...` — indented subitem under the preceding task line.
+    private static func subitem(_ source: String) -> (status: TaskStatus, text: String)? {
+        let content = source.drop(while: { $0 == " " || $0 == "\t" })
+        guard content.count < source.count, content.first == "ㄴ" else { return nil }
+        let rest = content.dropFirst()
+        guard rest.first?.isWhitespace == true else { return nil }
+        return item(String(rest))
     }
 
     private static func escape(_ text: String) -> String {

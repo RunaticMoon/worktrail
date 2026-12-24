@@ -106,4 +106,83 @@ final class ReportDocumentParserTests: XCTestCase {
         XCTAssertFalse(html.contains("<script>"))
         XCTAssertFalse(html.contains("<img"))
     }
+
+    func testWeeklySubitemsAndLinksKeepSourceAndStructure() {
+        let jira = "https://jira.example.test/browse/PAY-12"
+        let pr217 = "https://git.example.test/org/repo/pull/217"
+        let pr218 = "https://git.example.test/org/repo/pull/218"
+        let source = """
+        프로젝트
+        완료 jackson3 이관 [jira](\(jira)) [pr](\(pr217))
+          ㄴ 완료 jackson2 다리 제거 [pr](\(pr218))
+          ㄴ 진행 하위 작업
+          설명 [jira](\(jira))
+        """
+        let lines = SubmissionDocumentParser.parse(source)
+        XCTAssertEqual(lines.map(\.kind), [
+            .heading,
+            .item(status: .completed, text: "jackson3 이관 [jira](\(jira)) [pr](\(pr217))"),
+            .subitem(status: .completed, text: "jackson2 다리 제거 [pr](\(pr218))"),
+            .subitem(status: .inProgress, text: "하위 작업"),
+            .text,
+        ])
+        XCTAssertEqual(lines.map(\.source).joined(separator: "\n"), source)
+        XCTAssertEqual(SubmissionDocumentParser.parse("ㄴ 완료 들여쓰기 없는 줄").first?.kind, .text)
+    }
+
+    func testSubmissionInlineOnlyMakesHTTPLinks() {
+        XCTAssertEqual(SubmissionInline.parse(
+            "완료 이관 [jira](https://jira.example.test/browse/PAY-12) [pr](<https://git.example.test/org/repo/pull/217>) "
+            + "[bad](javascript:alert(1)) [mail](mailto:fake@example.test)"), [
+            .text("완료 이관 "),
+            .link(label: "jira", url: "https://jira.example.test/browse/PAY-12"),
+            .text(" "),
+            .link(label: "pr", url: "https://git.example.test/org/repo/pull/217"),
+            .text(" "),
+            .literal("[bad](javascript:alert(1))"),
+            .text(" "),
+            .literal("[mail](mailto:fake@example.test)"),
+        ])
+        XCTAssertEqual(SubmissionInline.parse("[repo\\[1\\]](https://example.test/a_(b))"), [
+            .link(label: "repo[1]", url: "https://example.test/a_(b)"),
+        ])
+        XCTAssertFalse(SubmissionInline.isWebURL("https://"))
+        XCTAssertFalse(SubmissionInline.isWebURL("ftp://example.test/file"))
+        XCTAssertTrue(SubmissionInline.isWebURL("http://example.test"))
+        XCTAssertTrue(SubmissionInline.isWebURL("https://example.test/한글"))
+    }
+
+    func testRichCopyLinksKindsIndentsSubitemsAndEscapesSpecialCharacters() {
+        let source = """
+        <그룹 & "이름">
+        완료 jackson3 이관 [jira](https://jira.example.test/browse/PAY-12) [pr](https://git.example.test/org/repo/pull/217)
+          ㄴ 완료 jackson2 <다리> 제거 [pr](https://git.example.test/org/repo/pull/218)
+          ㄴ 진행 점검 [bad](javascript:alert(1)) [file](file:///tmp/x)
+          [a<b>&"](https://example.test/path?a=1&b=2)
+        """
+        let html = SubmissionDocumentParser.html(source)
+        XCTAssertTrue(html.contains("&lt;그룹 &amp; &quot;이름&quot;&gt;"))
+        XCTAssertTrue(html.contains("<a href=\"https://jira.example.test/browse/PAY-12\">jira</a>"))
+        XCTAssertTrue(html.contains("<a href=\"https://git.example.test/org/repo/pull/217\">pr</a>"))
+        XCTAssertTrue(html.contains(
+            "<p style=\"margin:4px 0 4px 24px;white-space:pre-wrap\"><strong>완료</strong> jackson2 &lt;다리&gt; 제거 "
+            + "<a href=\"https://git.example.test/org/repo/pull/218\">pr</a></p>"))
+        XCTAssertTrue(html.contains("[bad](javascript:alert(1))"))
+        XCTAssertTrue(html.contains("[file](file:///tmp/x)"))
+        XCTAssertTrue(html.contains("<a href=\"https://example.test/path?a=1&amp;b=2\">a&lt;b&gt;&amp;&quot;</a>"))
+        XCTAssertFalse(html.contains("[jira]("))
+        XCTAssertFalse(html.contains("href=\"javascript:"))
+        XCTAssertFalse(html.contains("href=\"file:"))
+        XCTAssertFalse(html.contains("href=\"mailto:"))
+        XCTAssertFalse(html.contains("<script>"))
+    }
+
+    func testLegacyRichCopyWithoutLinksOrSubitemsIsUnchanged() {
+        let source = "프로젝트\n완료 작업\n  설명"
+        XCTAssertEqual(SubmissionDocumentParser.html(source), """
+        <!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui,sans-serif;font-size:14px"><h3 style="margin:20px 0 8px;white-space:pre-wrap">프로젝트</h3>
+        <p style="margin:4px 0;white-space:pre-wrap"><strong>완료</strong> 작업</p>
+        <p style="margin:4px 0;white-space:pre-wrap">  설명</p></body></html>
+        """)
+    }
 }
