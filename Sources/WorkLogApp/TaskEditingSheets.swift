@@ -185,6 +185,6 @@ extension DomainEventKind {
 }
 
 @MainActor private var taskEditorHasMarkedText: Bool {
-    (NSApp.keyWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
+    worklogMainWindowChainHasMarkedText()
 }
 #endif
