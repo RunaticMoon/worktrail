@@ -16,11 +16,33 @@ public struct FactIssue: Codable, Hashable, Sendable {
     /// 연결을 승인했거나, 업무 제목·체크리스트·링크에 이 이슈가 적혀 있는 업무
     public var taskIds: [String]
     public var evidenceIds: [String]
+    /// 이슈·PR·push 기록의 URL(본문 URL 포함), 종류 이름과 함께 중복 없이
+    public var links: [FactLink]
 
     /// 보고 문장. 이슈 이름을 함께 적어 원본을 찾을 수 있게 한다.
     var text: String {
         if title.isEmpty { return label }
         return source == .jira ? "\(label) \(title)" : "\(title) (\(label))"
+    }
+}
+
+extension FactIssue {
+    private enum CodingKeys: String, CodingKey {
+        case id, source, label, title, category, detail, projectIds, taskIds, evidenceIds, links
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        source = try c.decode(FactSourceKind.self, forKey: .source)
+        label = try c.decode(String.self, forKey: .label)
+        title = try c.decode(String.self, forKey: .title)
+        category = try c.decodeIfPresent(SubmissionCategory.self, forKey: .category)
+        detail = try c.decode(String.self, forKey: .detail)
+        projectIds = try c.decode([String].self, forKey: .projectIds)
+        taskIds = try c.decode([String].self, forKey: .taskIds)
+        evidenceIds = try c.decode([String].self, forKey: .evidenceIds)
+        links = try c.decodeIfPresent([FactLink].self, forKey: .links) ?? []
     }
 }
 
@@ -61,6 +83,7 @@ enum ReportIssueBuilder {
         var display: ActivityDisplayMetadata
         var projectIds: [String]
         var url: String
+        var bodyURLs: [String]
     }
 
     private struct Group {
@@ -87,7 +110,8 @@ enum ReportIssueBuilder {
                                              label: identity.label)
             }
             groups[identity.key]!.events.append(Event(sourceId: FactSource.memoId(record.id), display: record.display,
-                                                      projectIds: record.memo.projectIds, url: record.sourceURL))
+                                                      projectIds: record.memo.projectIds, url: record.sourceURL,
+                                                      bodyURLs: LinkExtractor.urls(in: record.memo.body)))
         }
 
         // PR·push가 Jira 이슈의 작업이면 한 줄로 합친다. 제목이나 브랜치에 적힌 키만 근거로 쓴다.
@@ -133,9 +157,10 @@ enum ReportIssueBuilder {
                 let related = unique(tasks.filter { taskIds.contains($0.id) }.flatMap(\.projectIds))
                 projectIds = related.count == 1 ? related : projects.filter { matches($0.name, group) }.prefix(1).map(\.id)
             }
+            let issueLinks = FactLinkBuilder.links(urls: unique(events.flatMap { [$0.url] + $0.bodyURLs }))
             return FactIssue(id: "issue:\(key)", source: group.source, label: group.label, title: group.title,
                              category: category(group), detail: detail(group), projectIds: projectIds.sorted(),
-                             taskIds: taskIds, evidenceIds: evidence)
+                             taskIds: taskIds, evidenceIds: evidence, links: issueLinks)
         }
     }
 

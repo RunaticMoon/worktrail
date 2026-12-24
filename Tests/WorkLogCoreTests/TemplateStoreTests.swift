@@ -232,7 +232,7 @@ final class TemplateStoreTests: XCTestCase {
             XCTAssertEqual(parts.count, 2)
             let schema = try JSONDecoder().decode(JSONValue.self, from: Data(parts.last!.utf8))
             XCTAssertEqual(Set(schema["required"]?.arrayValue?.compactMap(\.stringValue) ?? []),
-                           ["schemaVersion", "jobType", "groups", "reviewNotes", "warnings"])
+                           ["schemaVersion", "jobType", "groups", "reviewNotes", "warnings", "groupings"])
             XCTAssertEqual(try store.version(id: version.id), version,
                            "실행 지침 보강은 저장된 프롬프트 버전을 변경하지 않는다")
         }
@@ -268,10 +268,14 @@ final class TemplateStoreTests: XCTestCase {
             XCTAssertTrue(runtime.contains("각 항목의 taskIds는 submissionDraft와 같아야 한다"))
             XCTAssertTrue(runtime.contains("taskIds가 []인 항목은 업무로 등록하지 않은 GitHub·Jira 이슈다"))
             XCTAssertTrue(runtime.contains("항목을 새로 만들거나 합치거나 나누거나 삭제하지 않는다"))
+            XCTAssertTrue(runtime.contains("subitems"))
+            XCTAssertTrue(runtime.contains("groupings"))
             let schemaText = try XCTUnwrap(runtime.components(separatedBy: "앱 필수 출력 JSON Schema:\n").last)
             let schema = try JSONDecoder().decode(JSONValue.self, from: Data(schemaText.utf8))
             let itemSchema = schema["properties"]?["groups"]?["items"]?["properties"]?["items"]?["items"]
             XCTAssertEqual(itemSchema?["properties"]?["taskIds"]?["type"], .string("array"))
+            XCTAssertEqual(itemSchema?["properties"]?["subitems"]?["type"], .string("array"))
+            XCTAssertEqual(schema["properties"]?["groupings"]?["type"], .string("array"))
             XCTAssertEqual(try store.version(id: version.id), version)
         }
 

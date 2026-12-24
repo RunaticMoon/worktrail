@@ -20,6 +20,11 @@ public enum LinkExtractor {
         for match in regex.matches(in: text, options: [], range: full) {
             var url = ns.substring(with: match.range)
             while let last = url.last, trailingPunctuation.contains(last) {
+                // URL 안의 짝이 맞는 괄호는 남기고, 문장을 감싼 바깥 괄호만 뗀다.
+                if let opener = matchingOpener[last],
+                   url.filter({ $0 == last }).count <= url.filter({ $0 == opener }).count {
+                    break
+                }
                 url.removeLast()
             }
             guard !url.isEmpty else { continue }
@@ -30,4 +35,5 @@ public enum LinkExtractor {
 
     private static let trailingPunctuation: Set<Character> =
         [".", ",", ";", ":", "!", "?", ")", "]", "}", "\"", "'", ">"]
+    private static let matchingOpener: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 }

@@ -139,8 +139,9 @@ final class SubmissionAIContractTests: XCTestCase {
         let withEvidence = regroup(items)
         items[try firstTaskAIndex(seed)].evidenceIds = []
         XCTAssertTrue(SubmissionAIContract.validate(draft: regroup(items), seed: withEvidence,
-                                                     facts: input).isEmpty,
-                      "문장을 다듬으면서 사용하지 않은 기존 근거를 빼는 것은 허용한다")
+                                                     facts: input).contains {
+            $0.code == "ai_submission_binding_mismatch" && $0.severity == .error
+        }, "AI는 앱이 계산한 기존 근거를 삭제할 수 없다")
     }
 
     func testRejectsIndependentMemoAndOtherTasksEvidence() throws {

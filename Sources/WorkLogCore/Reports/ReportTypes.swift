@@ -32,8 +32,32 @@ public struct FactChecklistItem: Codable, Hashable, Sendable {
     public var text: String
     public var projectIds: [String]
     public var doneAtCutoff: Bool
-    public init(id: String, text: String, projectIds: [String], doneAtCutoff: Bool) {
+    /// 기간 종료 시점까지 확인된 마지막 완료일. 완료 사건 기록이 없으면 nil.
+    public var completedOn: WorkDate?
+    /// 이번 보고 기간 안에 완료한 적이 있는지. 완료 시점을 모르는 예전 저장 데이터는 false.
+    public var completedInRange: Bool
+    /// 체크리스트 항목 본문에 적힌 URL
+    public var links: [FactLink]
+    public init(id: String, text: String, projectIds: [String], doneAtCutoff: Bool,
+                completedOn: WorkDate? = nil, completedInRange: Bool = false,
+                links: [FactLink] = []) {
         self.id = id; self.text = text; self.projectIds = projectIds; self.doneAtCutoff = doneAtCutoff
+        self.completedOn = completedOn; self.completedInRange = completedInRange; self.links = links
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, projectIds, doneAtCutoff, completedOn, completedInRange, links
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        projectIds = try c.decode([String].self, forKey: .projectIds)
+        doneAtCutoff = try c.decode(Bool.self, forKey: .doneAtCutoff)
+        completedOn = try c.decodeIfPresent(WorkDate.self, forKey: .completedOn)
+        completedInRange = try c.decodeIfPresent(Bool.self, forKey: .completedInRange) ?? false
+        links = try c.decodeIfPresent([FactLink].self, forKey: .links) ?? []
     }
 }
 
@@ -60,17 +84,45 @@ public struct FactTask: Codable, Hashable, Sendable {
     public var checklist: [FactChecklistItem]
     /// 기간 안 활동(근거) source ID 목록
     public var activitySourceIds: [String]
+    /// 업무 자체에 저장된 링크와 업무 제목에 적힌 URL
+    public var links: [FactLink]
 
     public init(id: String, title: String, trackingMode: ProjectTrackingMode, statusAtStart: TaskStatus?,
                 statusAtCutoff: TaskStatus?, projectIds: [String], projectStatuses: [String: TaskStatus],
                 dueOn: WorkDate?, firstStartedOn: WorkDate?, completionDatesInRange: [WorkDate],
                 reopenedInRange: Bool, eventsInRange: [FactEvent], checklist: [FactChecklistItem],
-                activitySourceIds: [String]) {
+                activitySourceIds: [String], links: [FactLink] = []) {
         self.id = id; self.title = title; self.trackingMode = trackingMode; self.statusAtStart = statusAtStart
         self.statusAtCutoff = statusAtCutoff; self.projectIds = projectIds; self.projectStatuses = projectStatuses
         self.dueOn = dueOn; self.firstStartedOn = firstStartedOn
         self.completionDatesInRange = completionDatesInRange; self.reopenedInRange = reopenedInRange
         self.eventsInRange = eventsInRange; self.checklist = checklist; self.activitySourceIds = activitySourceIds
+        self.links = links
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, trackingMode, statusAtStart, statusAtCutoff, projectIds, projectStatuses
+        case dueOn, firstStartedOn, completionDatesInRange, reopenedInRange, eventsInRange
+        case checklist, activitySourceIds, links
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        trackingMode = try c.decode(ProjectTrackingMode.self, forKey: .trackingMode)
+        statusAtStart = try c.decodeIfPresent(TaskStatus.self, forKey: .statusAtStart)
+        statusAtCutoff = try c.decodeIfPresent(TaskStatus.self, forKey: .statusAtCutoff)
+        projectIds = try c.decode([String].self, forKey: .projectIds)
+        projectStatuses = try c.decode([String: TaskStatus].self, forKey: .projectStatuses)
+        dueOn = try c.decodeIfPresent(WorkDate.self, forKey: .dueOn)
+        firstStartedOn = try c.decodeIfPresent(WorkDate.self, forKey: .firstStartedOn)
+        completionDatesInRange = try c.decode([WorkDate].self, forKey: .completionDatesInRange)
+        reopenedInRange = try c.decode(Bool.self, forKey: .reopenedInRange)
+        eventsInRange = try c.decode([FactEvent].self, forKey: .eventsInRange)
+        checklist = try c.decode([FactChecklistItem].self, forKey: .checklist)
+        activitySourceIds = try c.decode([String].self, forKey: .activitySourceIds)
+        links = try c.decodeIfPresent([FactLink].self, forKey: .links) ?? []
     }
 }
 
@@ -98,13 +150,37 @@ public struct FactSource: Codable, Hashable, Sendable {
     /// 저장된 URL. 첫 버전은 본문을 가져오지 않으므로 urlBodyFetched == false
     public var sourceUrls: [String]
     public var urlBodyFetched: Bool
+    /// 저장된 URL과 본문에 적힌 URL을 종류 이름과 함께 중복 없이 담은 목록
+    public var links: [FactLink]
 
     public init(id: String, kind: FactSourceKind, revision: Int, recordedAt: Date, workDate: WorkDate?,
                 applies: DateRange? = nil, taskId: String?, projectIds: [String], text: String,
-                sourceUrls: [String] = [], urlBodyFetched: Bool = false) {
+                sourceUrls: [String] = [], urlBodyFetched: Bool = false, links: [FactLink] = []) {
         self.id = id; self.kind = kind; self.revision = revision; self.recordedAt = recordedAt
         self.workDate = workDate; self.applies = applies; self.taskId = taskId; self.projectIds = projectIds
         self.text = text; self.sourceUrls = sourceUrls; self.urlBodyFetched = urlBodyFetched
+        self.links = links
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, revision, recordedAt, workDate, applies, taskId, projectIds, text
+        case sourceUrls, urlBodyFetched, links
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(FactSourceKind.self, forKey: .kind)
+        revision = try c.decode(Int.self, forKey: .revision)
+        recordedAt = try c.decode(Date.self, forKey: .recordedAt)
+        workDate = try c.decodeIfPresent(WorkDate.self, forKey: .workDate)
+        applies = try c.decodeIfPresent(DateRange.self, forKey: .applies)
+        taskId = try c.decodeIfPresent(String.self, forKey: .taskId)
+        projectIds = try c.decode([String].self, forKey: .projectIds)
+        text = try c.decode(String.self, forKey: .text)
+        sourceUrls = try c.decodeIfPresent([String].self, forKey: .sourceUrls) ?? []
+        urlBodyFetched = try c.decodeIfPresent(Bool.self, forKey: .urlBodyFetched) ?? false
+        links = try c.decodeIfPresent([FactLink].self, forKey: .links) ?? []
     }
 
     public static func activityId(_ id: String) -> String { "activity:\(id)" }
@@ -216,6 +292,35 @@ public enum SubmissionCategory: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// 작업 줄 아래 `  ㄴ`로 들여쓰는 세부작업. 상태는 이 항목 자체의 상태다.
+public struct SubmissionSubitem: Codable, Hashable, Sendable {
+    public var category: SubmissionCategory
+    public var text: String
+    public var taskIds: [String]
+    public var planItemIds: [String]
+    public var evidenceIds: [String]
+    public var links: [FactLink]
+    public init(category: SubmissionCategory, text: String, taskIds: [String] = [],
+                planItemIds: [String] = [], evidenceIds: [String] = [], links: [FactLink] = []) {
+        self.category = category; self.text = text; self.taskIds = taskIds
+        self.planItemIds = planItemIds; self.evidenceIds = evidenceIds; self.links = links
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case category, text, taskIds, planItemIds, evidenceIds, links
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        category = try c.decode(SubmissionCategory.self, forKey: .category)
+        text = try c.decode(String.self, forKey: .text)
+        taskIds = try c.decodeIfPresent([String].self, forKey: .taskIds) ?? []
+        planItemIds = try c.decodeIfPresent([String].self, forKey: .planItemIds) ?? []
+        evidenceIds = try c.decodeIfPresent([String].self, forKey: .evidenceIds) ?? []
+        links = try c.decodeIfPresent([FactLink].self, forKey: .links) ?? []
+    }
+}
+
 public struct SubmissionItem: Codable, Hashable, Sendable {
     public var itemId: String
     public var category: SubmissionCategory
@@ -224,10 +329,47 @@ public struct SubmissionItem: Codable, Hashable, Sendable {
     public var projectIds: [String]
     public var planItemIds: [String]
     public var evidenceIds: [String]
+    /// 이 줄에 표시하는 링크. 같은 URL은 한 번만 담는다.
+    public var links: [FactLink]
+    /// 이 작업 줄 아래에 들여쓸 세부작업.
+    public var subitems: [SubmissionSubitem]
     public init(itemId: String, category: SubmissionCategory, text: String, taskIds: [String],
-                projectIds: [String], planItemIds: [String] = [], evidenceIds: [String] = []) {
+                projectIds: [String], planItemIds: [String] = [], evidenceIds: [String] = [],
+                links: [FactLink] = [], subitems: [SubmissionSubitem] = []) {
         self.itemId = itemId; self.category = category; self.text = text; self.taskIds = taskIds
         self.projectIds = projectIds; self.planItemIds = planItemIds; self.evidenceIds = evidenceIds
+        self.links = links; self.subitems = subitems
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case itemId, category, text, taskIds, projectIds, planItemIds, evidenceIds, links, subitems
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        itemId = try c.decode(String.self, forKey: .itemId)
+        category = try c.decode(SubmissionCategory.self, forKey: .category)
+        text = try c.decode(String.self, forKey: .text)
+        taskIds = try c.decode([String].self, forKey: .taskIds)
+        projectIds = try c.decode([String].self, forKey: .projectIds)
+        planItemIds = try c.decode([String].self, forKey: .planItemIds)
+        evidenceIds = try c.decode([String].self, forKey: .evidenceIds)
+        links = try c.decodeIfPresent([FactLink].self, forKey: .links) ?? []
+        subitems = try c.decodeIfPresent([SubmissionSubitem].self, forKey: .subitems) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(itemId, forKey: .itemId)
+        try c.encode(category, forKey: .category)
+        try c.encode(text, forKey: .text)
+        try c.encode(taskIds, forKey: .taskIds)
+        try c.encode(projectIds, forKey: .projectIds)
+        try c.encode(planItemIds, forKey: .planItemIds)
+        try c.encode(evidenceIds, forKey: .evidenceIds)
+        // AI 출력 스키마와 이전 저장본에는 이 앱 소유 필드가 없으므로 비었을 때는 쓰지 않는다.
+        if !links.isEmpty { try c.encode(links, forKey: .links) }
+        if !subitems.isEmpty { try c.encode(subitems, forKey: .subitems) }
     }
 }
 

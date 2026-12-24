@@ -435,23 +435,37 @@ final class CodexAppServerProviderTests: XCTestCase {
         let output = try await makeProvider(server: server).run(makeInput())
         XCTAssertEqual(try StableJSON.decode(SubmissionDraft.self, from: output.rawJSON), draft)
 
+        let sample = SubmissionAIOutput(groups: [
+            SubmissionAIGroup(heading: "공통 업무", items: [
+                SubmissionAIItem(itemId: "line-1", category: .completed, text: "배포 검증 완료",
+                                 taskIds: ["task-1"], projectIds: ["project-1"],
+                                 evidenceIds: ["activity:activity-1"],
+                                 subitems: [SubmissionAISubitem(text: "세부작업 문장")]),
+                SubmissionAIItem(itemId: "line-2", category: .planned, text: "운영 점검",
+                                 taskIds: ["task-2"], projectIds: ["project-1"],
+                                 planItemIds: ["plan-1"]),
+            ]),
+        ], reviewNotes: ["보류 항목 검토"], warnings: ["결과 근거 확인 필요"],
+            groupings: [SubmissionAIGrouping(parentItemId: "line-1", childItemIds: ["line-2"])])
         let turnRequest = try XCTUnwrap(server.messages(withMethod: "turn/start").first)
         let schema = try XCTUnwrap(turnRequest["params"]?["outputSchema"])
-        try assertSchema(schema, matches: JSONValue.from(draft))
+        try assertSchema(schema, matches: JSONValue.from(sample))
         XCTAssertEqual(schema["properties"]?["schemaVersion"]?["enum"], .array([.number(1)]))
         XCTAssertEqual(schema["properties"]?["jobType"]?["enum"], .array([.string("submission_weekly")]))
         let itemSchema = try XCTUnwrap(schema["properties"]?["groups"]?["items"]?["properties"]?["items"]?["items"])
         XCTAssertEqual(itemSchema["properties"]?["category"]?["enum"]?.arrayValue,
                        SubmissionCategory.allCases.map { .string($0.rawValue) })
-        for field in ["taskIds", "projectIds", "planItemIds", "evidenceIds"] {
+        for field in ["taskIds", "projectIds", "planItemIds", "evidenceIds", "subitems"] {
             XCTAssertEqual(itemSchema["properties"]?[field]?["type"]?.stringValue, "array")
+        }
+        for field in ["taskIds", "projectIds", "planItemIds", "evidenceIds"] {
             XCTAssertEqual(itemSchema["properties"]?[field]?["items"]?["type"]?.stringValue, "string")
         }
         for field in ["taskIds", "projectIds", "planItemIds", "evidenceIds"] {
             XCTAssertNil(itemSchema["properties"]?[field]?["minItems"],
                          "업무 없는 GitHub·Jira 이슈와 근거 없는 업무도 보고할 수 있다. 연결은 SubmissionAIContract가 검사한다")
         }
-        try assertSchema(schema, matches: JSONValue.from(SubmissionDraft(groups: [])))
+        try assertSchema(schema, matches: JSONValue.from(SubmissionAIOutput(groups: [])))
     }
 
     func testOtherJobTypesDoNotUseSubmissionOutputSchema() async throws {

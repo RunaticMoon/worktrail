@@ -127,7 +127,7 @@ public final class ReportStore {
             // 1. 자동 + 원본 변화 없음 → 기존 최신 버전 유지, 스냅샷도 만들지 않는다.
             if mode == .automatic, let latest,
                let snapshot = try repo.sourceSnapshot(id: latest.sourceSnapshotId),
-               snapshot.digest == newDigest {
+               try ReportFactsBuilder.matchesSnapshotDigest(snapshot.digest, facts: facts) {
                 return .unchanged(latest)
             }
 
@@ -286,6 +286,6 @@ public final class ReportStore {
         guard let snapshot = try repo.sourceSnapshot(id: version.sourceSnapshotId) else {
             throw WorkLogError.storage("source_snapshot \(version.sourceSnapshotId) 없음")
         }
-        return snapshot.digest != (try ReportFactsBuilder.digest(currentFacts))
+        return try !ReportFactsBuilder.matchesSnapshotDigest(snapshot.digest, facts: currentFacts)
     }
 }

@@ -244,7 +244,10 @@ final class SubmissionReportTests: XCTestCase {
 
         let items = allItems(SubmissionComposer.compose(facts))
         XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items[0].text, "문서 정리 — 프로젝트1 적용, 체크 항목 정리")
+        XCTAssertEqual(items[0].text, "문서 정리 — 프로젝트1 적용")
+        XCTAssertEqual(items[0].subitems.map(\.text), ["체크 항목 정리"])
+        XCTAssertEqual(items[0].subitems[0].category, .planned)
+        XCTAssertEqual(items[0].subitems[0].planItemIds, ["pb"])
     }
 
     // MARK: - 7. 그룹 순서: 단일 프로젝트 → 공통 업무 → 기타

@@ -31,20 +31,14 @@ import WorkLogCore
     @ViewBuilder private func lineView(_ line: SubmissionDocumentLine) -> some View {
         switch line.kind {
         case .heading:
-            Text(MarkdownInline.attributed(headingText(line.source))).font(.title3.weight(.semibold))
+            Text(submissionAttributed(headingText(line.source))).font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
         case .item(let status, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                TaskStatusBadge(status: status)
-                    .fixedSize()
-                Text(MarkdownInline.attributed(displayText(text))).lineSpacing(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(status.koreanLabel), \(String(MarkdownInline.attributed(displayText(text)).characters))")
+            taskLine(status: status, text: displayText(text), indentation: 0)
+        case .subitem(let status, let text):
+            taskLine(status: status, text: displayText(text), indentation: 24)
         case .text:
             markdownLine(displayText(line.source))
         case .blank:
@@ -52,11 +46,59 @@ import WorkLogCore
         }
     }
 
+    @ViewBuilder private func taskLine(status: TaskStatus, text: String, indentation: CGFloat) -> some View {
+        let attributed = submissionAttributed(text)
+        let hasLinks = SubmissionInline.parse(text).contains {
+            if case .link = $0 { return true }
+            return false
+        }
+        let row = HStack(alignment: .firstTextBaseline, spacing: 10) {
+            TaskStatusBadge(status: status)
+                .fixedSize()
+            Text(attributed).lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, indentation)
+        if hasLinks {
+            // Keep link runs addressable instead of collapsing the row into one element.
+            row.accessibilityElement(children: .contain)
+        } else {
+            row.accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(status.koreanLabel), \(String(attributed.characters))")
+        }
+    }
+
+    /// Kind names are links; non-http(s) markdown links stay literal and never become links.
+    private func submissionAttributed(_ source: String) -> AttributedString {
+        var result = AttributedString()
+        for segment in SubmissionInline.parse(source) {
+            switch segment {
+            case .text(let text):
+                result.append(MarkdownInline.attributed(text))
+            case .literal(let text):
+                result.append(AttributedString(text))
+            case .link(let label, let url):
+                var link = AttributedString(label)
+                if let target = URL(string: url), SubmissionInline.isWebURL(url) {
+                    link.link = target
+                }
+                result.append(link)
+            }
+        }
+        for run in result.runs where run.link != nil {
+            if let url = run.link, !SubmissionInline.isWebURL(url.absoluteString) {
+                result[run.range].link = nil
+            }
+        }
+        return result
+    }
+
     /// Edited or AI-written lines may use Markdown headings, bullets or rules.
     @ViewBuilder private func markdownLine(_ source: String) -> some View {
         switch MarkdownDocumentParser.parse(source).first {
         case .some(let block) where !isParagraph(block): MarkdownBlockView(block: block)
-        default: Text(MarkdownInline.attributed(source)).fixedSize(horizontal: false, vertical: true)
+        default: Text(submissionAttributed(source)).fixedSize(horizontal: false, vertical: true)
         }
     }
     private func isParagraph(_ block: MarkdownDocumentBlock) -> Bool {

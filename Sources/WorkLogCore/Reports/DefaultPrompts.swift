@@ -54,9 +54,12 @@ public enum DefaultPrompts {
 
 프로젝트/업무 묶음 제목 아래 한 줄씩 ‘완료 내용’, ‘진행 내용’, ‘예정 내용’으로 표현할 수 있게 데이터를 만든다.
 각 문장은 구체적인 업무를 간단히 말한다. 성과 근거가 없다고 수치를 창작하지 않는다. 제출 문장에 긴 원문·긴 URL·질문 카드를 기본으로 넣지 않는다.
+링크와 `  ㄴ` 들여쓰기 구조는 앱이 붙이므로 URL이나 세부작업 구조를 문장으로 만들지 않는다.
 다중 프로젝트의 공통 업무는 공통 업무 묶음 아래 같은 보고 구분에서 한 번만 쓴다. 필요한 경우 G·J·K 적용 범위를 문장에 덧붙인다.
 지난주 진행과 이번 주 예정은 목적이 달라 함께 존재할 수 있다. 같은 ‘예정’ 범위 내부에서는 중복하지 않는다.
 보류·취소를 거짓으로 완료/진행/예정으로 바꾸지 않는다. 기본 템플릿에 맞지 않는 항목은 reviewNotes에 넣는다.
+세부작업은 각 항목의 subitems에 원래 순서·개수 그대로 문장만 다듬어 넣는다. 세부작업의 상태·업무·계획·근거·링크는 앱이 유지하므로 바꾸지 않는다.
+업무에 연결되지 않은 PR·이슈(taskIds가 [])는 내용상 확실히 같은 일일 때만 groupings에 parentItemId와 childItemIds로 다른 항목 아래 묶을 것을 제안할 수 있다. 기존 업무와 세부작업의 관계는 옮기지 않고, 업무를 새로 만들거나 상태를 바꾸지 않는다. 묶음은 두 단계까지만 한다.
 
 팀별 문체·출력 예시는 template.styleInstructions와 template.outputExample를 따른다. 이 지침보다 우선하는 데이터 보호·상태 사실은 바꿀 수 없다.
 
@@ -75,17 +78,24 @@ public enum DefaultPrompts {
           "taskIds": ["task-A"],
           "projectIds": ["project-G", "project-J", "project-K"],
           "planItemIds": [],
-          "evidenceIds": ["입력에 있는 근거 ID"]
+          "evidenceIds": ["입력에 있는 근거 ID"],
+          "subitems": [
+            {"text": "다듬은 세부작업 문장"}
+          ]
         }
       ]
     }
   ],
   "reviewNotes": [],
-  "warnings": []
+  "warnings": [],
+  "groupings": [
+    {"parentItemId": "line-1", "childItemIds": ["line-3"]}
+  ]
 }
 
 category는 completed / in_progress / planned 중 하나다.
 앱이 category를 완료 / 진행 / 예정으로 렌더링한다. taskIds·projectIds·planItemIds·evidenceIds는 실제 입력 ID만 사용한다.
+subitems가 없는 항목은 빈 배열로 둔다. groupings에 묶을 것이 없으면 빈 배열로 둔다.
 예시의 업무/근거 ID를 실제 입력 없이 그대로 복사하지 않는다.
 """
 

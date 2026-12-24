@@ -133,9 +133,17 @@ public enum StateReplay {
     /// Task 전체 완료 사건(scope task, 적용된 completed 및 created(toStatus=completed))의 날짜 목록.
     /// 재완료 시 여러 개.
     public static func completionDates(taskId: String, _ events: [DomainEvent], knownAt: Date?) -> [WorkDate] {
-        let applied = Set(replay(events, through: nil, knownAt: knownAt).appliedEventIds)
+        completionDates(scopeType: .task, scopeId: taskId, events, knownAt: knownAt)
+    }
+
+    /// 지정한 scope의 적용된 완료 사건 날짜 목록(재완료 시 여러 개).
+    /// through가 있으면 그 업무일까지 재생한 결과만 쓴다.
+    public static func completionDates(scopeType: EventScopeType, scopeId: String,
+                                       _ events: [DomainEvent], knownAt: Date?,
+                                       through: WorkDate? = nil) -> [WorkDate] {
+        let applied = Set(replay(events, through: through, knownAt: knownAt).appliedEventIds)
         return effectiveEvents(events, knownAt: knownAt)
-            .filter { $0.scopeType == .task && $0.scopeId == taskId && applied.contains($0.id) }
+            .filter { $0.scopeType == scopeType && $0.scopeId == scopeId && applied.contains($0.id) }
             .filter { $0.kind == .completed || ($0.kind == .created && $0.toStatus == .completed) }
             .map { $0.effectiveDate }
     }

@@ -110,7 +110,8 @@ final class ReportServiceTests: XCTestCase {
         XCTAssertTrue(content.contains("진행 배포 스크립트 정리"))
 
         // 예정은 확정 계획(plan-J, plan-docs)만, 후보 candidate-K 없음.
-        XCTAssertTrue(content.contains("예정 공통 인프라 설정 개선 — J 적용 마무리, 공통 운영 문서 정리"))
+        // 체크리스트 계획은 예정 줄 아래 세부작업으로 들어간다.
+        XCTAssertTrue(content.contains("예정 공통 인프라 설정 개선 — J 적용 마무리\n  ㄴ 예정 공통 운영 문서 정리"))
         XCTAssertFalse(content.contains("K 적용"))
         XCTAssertFalse(content.contains("candidate-K"))
     }
@@ -255,6 +256,26 @@ final class ReportServiceTests: XCTestCase {
                                         workDate: WorkDate("2026-10-02")!)
 
         XCTAssertTrue(try h.service.isStale(versionId: version.id))
+    }
+
+    func testPerformanceReportWithLegacySnapshotDigestIsNotStaleOrRegenerated() async throws {
+        let h = try makeHarness(useRunner: false)
+        let first = try await h.service.generatePerformance(
+            periodType: .weekly, containing: WorkDate("2026-09-28")!, mode: .userRequested, useAI: false)
+        let version = try created(first)
+        let snapshot = try XCTUnwrap(try h.repo.sourceSnapshot(id: version.sourceSnapshotId))
+        let facts = try StableJSON.decode(ReportFacts.self, from: snapshot.frozenFactsJSON)
+        let legacy = try ReportFactsBuilder.legacyDigest(facts)
+        XCTAssertNotEqual(legacy, snapshot.digest)
+        try h.repo.db.runV("UPDATE source_snapshot SET digest = ? WHERE id = ?", legacy, snapshot.id)
+
+        XCTAssertFalse(try h.service.isStale(versionId: version.id))
+        let automatic = try await h.service.generatePerformance(
+            periodType: .weekly, containing: WorkDate("2026-09-28")!, mode: .automatic, useAI: false)
+        guard case .unchanged(let existing) = automatic.outcome else {
+            return XCTFail("이전 digest 스냅샷은 원본이 같으면 새 버전을 만들면 안 됩니다: \(automatic.outcome)")
+        }
+        XCTAssertEqual(existing.id, version.id)
     }
 
     // MARK: - 7. REP-T11: 확정 후 자동 재생성

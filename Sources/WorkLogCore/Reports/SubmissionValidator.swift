@@ -21,10 +21,7 @@ public enum SubmissionValidator {
         let knownPlanItemIds = Set(facts.confirmedPlans.flatMap(\.planItemIds))
         let confirmedPlanTaskIds = Set(facts.confirmedPlans.map(\.taskId))
         let sourceIds = facts.sourceIds
-        // 초안 문구는 업무 제목·체크리스트·계획 문구에서 나오므로 거기 적힌 URL도 입력에 있는 URL이다.
-        let factTexts = facts.tasks.flatMap { [$0.title] + $0.checklist.map(\.text) }
-            + facts.confirmedPlans.flatMap(\.labels)
-        let knownURLs = Set(facts.sources.flatMap(\.sourceUrls) + factTexts.flatMap(extractURLs(from:)))
+        let knownURLs = knownURLs(for: facts)
         let sourceById = Dictionary(facts.sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         let allItems = draft.groups.flatMap(\.items)
@@ -82,6 +79,58 @@ public enum SubmissionValidator {
                     findings.append(ValidationFinding(
                         severity: .error, code: "unknown_evidence",
                         message: "존재하지 않는 근거입니다: \(evidenceId)", itemId: itemId))
+                }
+                for link in item.links where !knownURLs.contains(link.url) {
+                    findings.append(ValidationFinding(
+                        severity: .error, code: "unknown_url",
+                        message: "근거에 없는 URL입니다: \(link.url)", itemId: itemId))
+                }
+                for subitem in item.subitems {
+                    if subitem.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "empty_text", message: "빈 문장입니다.", itemId: itemId))
+                    } else if subitem.text.count > 200 {
+                        findings.append(ValidationFinding(
+                            severity: .warning, code: "text_too_long",
+                            message: "문장이 너무 깁니다(\(subitem.text.count)자).", itemId: itemId))
+                    }
+                    for taskId in subitem.taskIds where !knownTaskIds.contains(taskId) {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "unknown_task",
+                            message: "존재하지 않는 업무입니다: \(taskId)", itemId: itemId))
+                    }
+                    for planItemId in subitem.planItemIds where !knownPlanItemIds.contains(planItemId) {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "unknown_plan_item",
+                            message: "존재하지 않는 계획 항목입니다: \(planItemId)", itemId: itemId))
+                    }
+                    for evidenceId in subitem.evidenceIds where !sourceIds.contains(evidenceId) {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "unknown_evidence",
+                            message: "존재하지 않는 근거입니다: \(evidenceId)", itemId: itemId))
+                    }
+                    for link in subitem.links where !knownURLs.contains(link.url) {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "unknown_url",
+                            message: "근거에 없는 URL입니다: \(link.url)", itemId: itemId))
+                    }
+                    for url in extractURLs(from: subitem.text) where !knownURLs.contains(url) {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "unknown_url",
+                            message: "근거에 없는 URL입니다: \(url)", itemId: itemId))
+                    }
+                    if subitem.category == .planned {
+                        if subitem.planItemIds.isEmpty {
+                            findings.append(ValidationFinding(
+                                severity: .error, code: "unconfirmed_plan",
+                                message: "확정되지 않은 계획입니다(계획 항목 없음).", itemId: itemId))
+                        }
+                        for taskId in subitem.taskIds where !confirmedPlanTaskIds.contains(taskId) {
+                            findings.append(ValidationFinding(
+                                severity: .error, code: "unconfirmed_plan",
+                                message: "확정 계획에 없는 업무입니다: \(taskId)", itemId: itemId))
+                        }
+                    }
                 }
 
                 switch item.category {
@@ -172,8 +221,11 @@ public enum SubmissionValidator {
             }
         }
 
+        let allEvidenceIds = Set(allItems.flatMap { item in
+            item.evidenceIds + item.subitems.flatMap(\.evidenceIds)
+        })
         for issue in SubmissionComposer.unreportedIssues(facts) where issue.category != nil {
-            if !allItems.contains(where: { !Set($0.evidenceIds).isDisjoint(with: issue.evidenceIds) }) {
+            if allEvidenceIds.isDisjoint(with: issue.evidenceIds) {
                 findings.append(ValidationFinding(
                     severity: .warning, code: "missing_reportable",
                     message: "지난주 GitHub·Jira 이슈가 초안에 없습니다: \(issue.text)", itemId: nil))
@@ -187,12 +239,26 @@ public enum SubmissionValidator {
         findings.contains { $0.severity == .error }
     }
 
+    /// 초안 문구와 링크·근거에서 허용되는 URL 집합. 초안 문구는 업무 제목·체크리스트·계획 문구에서
+    /// 나오므로 거기 적힌 URL도 입력에 있는 URL이다.
+    static func knownURLs(for facts: ReportFacts) -> Set<String> {
+        let factTexts = facts.tasks.flatMap { [$0.title] + $0.checklist.map(\.text) }
+            + facts.confirmedPlans.flatMap(\.labels)
+            + (facts.issues ?? []).flatMap { [$0.title, $0.text] }
+        let factLinks = facts.tasks.flatMap { $0.links + $0.checklist.flatMap(\.links) }
+            + facts.sources.flatMap(\.links)
+            + (facts.issues ?? []).flatMap(\.links)
+        return Set(facts.sources.flatMap(\.sourceUrls)
+            + factLinks.map(\.url) + factTexts.flatMap(extractURLs(from:)))
+    }
+
     // MARK: - URL 추출
 
     private static let urlRegex = try? NSRegularExpression(pattern: "https?://[^\\s]+")
     private static let trailingPunctuation = ".,;:!?)]}>\"'、。·"
+    private static let matchingOpener: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 
-    private static func extractURLs(from text: String) -> [String] {
+    static func extractURLs(from text: String) -> [String] {
         guard let regex = urlRegex else { return [] }
         let ns = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
@@ -200,6 +266,10 @@ public enum SubmissionValidator {
         for match in matches {
             var url = ns.substring(with: match.range)
             while let last = url.last, trailingPunctuation.contains(last) {
+                if let opener = matchingOpener[last],
+                   url.filter({ $0 == last }).count <= url.filter({ $0 == opener }).count {
+                    break
+                }
                 url.removeLast()
             }
             if !url.isEmpty { urls.append(url) }
