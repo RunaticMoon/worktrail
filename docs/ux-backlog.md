@@ -1,9 +1,9 @@
 # WorkLog UI/UX · 일일/주간 보고 개선 백로그
 
-최종 갱신: 2026-12-24 07:56 KST (기준 커밋: `f90afff`, Cycle 9 작업 통합 완료)
+최종 갱신: 2026-12-24 13:13 KST (기준 커밋: `2385f71`, Cycle 10 작업 반영)
 검증 기준: `AGENTS.md`, `docs/decisions.md`, `docs/ux-components.md`, `docs/ux-flows.md`
 
-> 관찰·검증 환경 참고 (2026-12-24 KST): Cycle 9는 macOS 26 SDK에서 `swift build --build-tests --disable-sandbox`, `swift test --disable-sandbox`(1,356개 실행·실패 0), `scripts/check-macos.sh`(11단계 전체 통과, 206초)로 확인했다. 다만 이번 세션은 비대화형 셸 검증만 수행했으므로 실제 화면 렌더링, 840·960·1280pt별 시각 배치, 스크린샷·AX 트리 자동 조회, VoiceOver 실제 발화, 한글 IME 조합 동작, 200% 글자 확대, 시스템 '대비 높이기' 실제 전환, 실제 키보드/포커스 이동은 실행하지 못했고 이를 통과로 간주하지 않는다. 아래 `Cycle 9 검증 완료 범위`와 각 항목의 미검증 표기를 함께 본다.
+> 관찰·검증 환경 참고 (2026-12-24 KST): Cycle 10은 macOS 26 SDK에서 `swift build --build-tests --disable-sandbox`(exit 0), `swift test --disable-sandbox`(1,373개 실행·실패 0, 신규 `DayUIUXPolishTests`·`SettingsUIUXPolishTests`·`TrashUIUXPolishTests`·`TaskNotificationNavigationPolishTests` 17개 포함), `scripts/check-macos.sh`(11단계 전체 통과, 206초)로 확인했다. 다만 이번 세션은 비대화형 셸 검증만 수행했으므로 실제 화면 렌더링, 840·960·1280pt별 시각 배치, 스크린샷·AX 트리 자동 조회, VoiceOver 실제 발화, 한글 IME 조합 동작, 200% 글자 확대, 시스템 '대비 높이기' 실제 전환, 실제 키보드/포커스 이동, 실제 macOS 알림 클릭은 실행하지 못했고 이를 통과로 간주하지 않는다. 아래 `Cycle 10 검증 완료 범위`와 각 항목의 미검증 표기를 함께 본다.
 
 ---
 
@@ -423,13 +423,59 @@
 
 ---
 
+### [중간] Cycle 10 대상 — 주제: 오늘·설정·Secret 휴지통 마무리와 알림 업무 전환 IME·문구 정합성 (`improve/ux-cycle-10-polish`)
+
+> **Cycle 10 검증 완료 범위 (2026-12-24 KST)**
+> - **실행해 통과**: `swift build --build-tests --disable-sandbox`(exit 0) · `swift test --disable-sandbox`(exit 0, 1,373개 실행·실패 0, 신규 `DayUIUXPolishTests`·`SettingsUIUXPolishTests`·`TrashUIUXPolishTests`·`TaskNotificationNavigationPolishTests` 17개 포함) · `scripts/check-macos.sh`(exit 0, 11단계 전체 통과, 206초 — Swift build, Core tests, ChatGPT identity/loopback, meeting recording recovery/termination/audio, diagnostics privacy, release build, distribution/signing, DMG package).
+> - **실행 못 함(통과로 간주하지 않음)**: 실제 화면 렌더링과 840·960·1280pt별 시각 배치, 스크린샷·AX 트리 자동 조회, VoiceOver 실제 발화, 한글 IME 조합 동작(알림 클릭 중 조합 대기 포함), 200% 글자 확대, 시스템 '대비 높이기' 실제 전환, 실제 키보드/포커스 이동, 실제 macOS 알림 클릭. 사유: 이번 세션은 비대화형 셸 검증만 수행해 GUI 세션·TCC 화면 자동화 권한이 필요한 수동 앱 조작을 열지 않았고 `scripts/check-macos.sh`에도 GUI 자동 조작 검증이 포함되지 않는다. 헤드리스 G1~G4(`scripts/maclab/run-task-navigation-check.sh`)는 샌드박스 밖에서 재시도했으나 `MeetingCohereEngine.swift:3`의 `import FluidAudio`가 요구하는 `MachTaskSelfWrapper` 모듈이 검사 빌드 입력에 없어 컴파일 단계에서 실패(exit 1)했고 11그룹을 실행하지 못했다.
+
+#### UX-42 · 오늘 화면(`DayScreen`) 한국어 날짜·시각 통일·좁은 폭/대비 높이기·접근성(App)
+- **상태**: 완료 (Cycle 10)
+- **화면**: 오늘 (`DayScreen`, `DayFlowLayout`)
+- **파일:줄**: `Sources/WorkLogApp/DayScreen.swift:34-57`, `65-108`, `150-263`, `291-412`, `457-599`, `654-672`, `1009-1053`
+- **문제**: 타임라인·수집 활동 시각이 시스템 로케일·시간대의 `.time` 표기이고 `timeZone`만 환경으로 주입해 `WorkCalendar`의 calendar·업무일과 어긋날 수 있었음. AI 정리 생성 시각도 `.date`/`.time`을 분리 표시해 한국어 날짜·시간 통일이 빠졌음. 날짜 컨트롤·요약 칩·주간 링크·업무 헤더가 고정 `HStack`이라 좁은 폭에서 압박되고, 텍스트 강조가 원시 `.secondary`/`.orange`/`.red`/`.green`이라 시스템 '대비 높이기'를 무시했으며, 행·단축키 안내의 VoiceOver 라벨·힌트·툴팁과 장식 아이콘 숨김이 부족했음.
+- **근거**: 코드 근거·회귀 테스트 (`DayUIUXPolishTests` 4개 통과; 실제 렌더링·VoiceOver 실제 발화·실제 대비·확대는 미검증)
+- **영향**: 다른 화면과의 날짜·시각 불일치, 좁은 창에서 요약·업무 메타데이터 잘림, 대비 높이기 가독성 저하, VoiceOver 정보 누락.
+- **제안(반영 완료)**: `koreanTime`/`koreanDateTime`으로 `ko_KR`·`calendar.calendar`·`timeZone` 명시, `WorkCalendar` 업무일 기준 `KoreanDateLabel` 적용, `WorkDatePicker`에 `calendar:` 명시. `mutedText`와 대비 높이기 분기로 보조 문구·경고·상태 색 정리, `DayFlowLayout`과 `ViewThatFits`·줄바꿈·`.fixedSize`로 좁은 폭 대응, 고정 폭 프레임 제거. 장식 아이콘 `.accessibilityHidden(true)`, 단축키·AI 정리 시각·요약 칩·보류 토글·업무/수집 활동 행의 VoiceOver 라벨·힌트와 `.worklogHelp` 보강.
+
+#### UX-43 · 설정 화면(`SettingsScreen`) 유연 레이아웃·대비 높이기·접근성·Secret 격리(App)
+- **상태**: 완료 (Cycle 10)
+- **화면**: 설정 (`SettingsScreen`)
+- **파일:줄**: `Sources/WorkLogApp/SettingsScreen.swift:50-53`, `122-165`, `206-280`, `298-355`, `402-564`, `653-785`
+- **문제**: 설정 라벨과 입력이 고정 `HStack`과 `minWidth` 180/150pt로 배치되어 좁은 창·큰 글자에서 가로로 넘칠 수 있었음. 보조 문구·키캡·미등록 표시가 공용 muted 색을 직접 써서 대비 높이기를 반영하지 않았고, 작업 이름·도움말이 한 줄로 잘릴 수 있었음. 설정 검색·입력 필드·모델/사고 수준/스킬 선택·백업 경로·알림 시각·API 키 저장/삭제·DeepSeek 기본값 버튼에 VoiceOver 라벨·힌트·툴팁·키보드 활성화가 부족했고 AI 연결 요약이 여러 요소로 분리되어 읽혔음.
+- **근거**: 코드 근거·회귀 테스트 (`SettingsUIUXPolishTests` 4개 통과, Secret 설정 구역의 격리 안내·비네트워크/비AI 불변식 포함; 실제 렌더링·VoiceOver 실제 발화·실제 대비·확대·키보드 탐색은 미검증)
+- **영향**: 좁은 창에서 설정 행 잘림, 대비 높이기 가독성 저하, VoiceOver 탐색·키보드만의 설정 조작 불편.
+- **제안(반영 완료)**: `field`·`numberField`가 `LabeledContent`와 `ViewThatFits`로 라벨과 입력을 세로 분리하고, API 키·연결 상태·모델 목록·백업·푸터 동작 행을 좁은 폭에서 래핑. 고정 최소 폭과 `.lineLimit(1)` 제거, 백업 경로 `textSelection(.enabled)`. `mutedText`·대비 높이기 경고색·테두리 적용, 검색/필드/버튼의 접근성 라벨·힌트·툴팁·`.focusable()`·`.worklogKeyboardActivation` 보강, AI 연결 요약 `.accessibilityElement(children: .combine)`. Secret 격리 안내와 Secret 설정 영역의 네트워크·AI·Keychain 호출 없음 유지.
+
+#### UX-44 · Secret 휴지통(`TrashScreen`·`SecretTrashList`) 문구·대비 높이기·유연 폭·접근성·격리 정리(App)
+- **상태**: 완료 (Cycle 10)
+- **화면**: Secret 휴지통 (`TrashScreen`, `SecretsScreen`의 `SecretTrashList`)
+- **파일:줄**: `Sources/WorkLogApp/TrashScreen.swift:14-31`, `Sources/WorkLogApp/SecretsScreen.swift:108-118`, `454-591`
+- **문제**: 휴지통 헤더·안내가 Secret 전용·일반 기록/AI/검색/로그 비유입 경계를 충분히 설명하지 않았고, 빈/잠금/초안/영구 삭제 문구가 복원과 영구 삭제의 차이·과거 백업 한계를 일관되게 안내하지 않았음. 제목·그룹·안내가 공용 muted 색을 직접 써서 대비 높이기를 무시했고 행 동작이 고정 `HStack`이었음. 잠금 해제·복원·영구 삭제의 VoiceOver 라벨·힌트·키보드 활성화와 상태 변화 시 포커스 이동이 부족했고, 영구 삭제 확인창이 대상 이름을 표시하지 않았으며 목록 변경 뒤 이전 `purgeId`가 남을 수 있었음.
+- **근거**: 코드 근거·회귀 테스트 (`TrashUIUXPolishTests` 4개 통과 — 가짜 Secret으로 복원 시 이력 유지, 영구 삭제가 현재 보관함에만 적용되고 과거 백업 한계 안내, 잠금 시 휴지통 메타데이터 제거, work/vault SQLite·검색·메시지에 값 미유입 검증; 실제 렌더링·VoiceOver 실제 발화·키보드 포커스 이동은 미검증)
+- **영향**: 좁은 폭에서 동작 버튼 압박, 대비 높이기 가독성 저하, 삭제 대상·복원 결과 오해와 VoiceOver 조작 불편.
+- **제안(반영 완료)**: 두 화면 헤더 목적 문구를 'Secret 전용'으로 통일하고 Secret 격리·복원/영구 삭제/과거 백업 안내 보강. `mutedText`·대비 높이기 적용, 행 동작 `ViewThatFits`·뷰포트 폭 채움·줄바꿈, 빈 그룹명 숨김, 제목 헤더 trait. 접근성 라벨·힌트·툴팁과 Return/Space 키보드 활성화, 상태 변경 시 포커스 이동. `purgeTitle` 폴백('선택한 Secret')과 목록에서 사라진 `purgeId` 정리, 확인창에 대상 이름·과거 백업 한계 표시.
+
+#### UX-45 · 알림 업무 전환 IME 판정 공용화·Secret 복사 문구 정합성(App + Docs)
+- **상태**: 완료 (Cycle 10)
+- **화면**: 업무 상세·중첩 편집창·마감 알림 전환 (`AppController`, `KeyboardNavigation`, `TaskDetailScreen`, `TaskEditingSheets`, `SecretsModel`, 문서)
+- **파일:줄**: `Sources/WorkLogApp/KeyboardNavigation.swift:183-198`, `Sources/WorkLogApp/AppController.swift:427-495`, `Sources/WorkLogApp/TaskDetailScreen.swift:352-354`, `Sources/WorkLogApp/TaskEditingSheets.swift:187-189`, `Sources/WorkLogCore/Presentation/SecretsModel.swift:356-364`, `scripts/maclab/task-navigation-check.swift:232-236`, `326-331`
+- **문제**: 알림 활성화 중 `NSApp.keyWindow`가 nil이거나 다른 창이 되면 `keyWindow`만 보던 한글 IME 조합 판정이 조합을 놓칠 수 있었음. 업무 전환(`AppController`)은 이미 메인 창+시트 체인을 보도록 수정돼 있었지만 `TaskDetailScreen`·`TaskEditingSheets`의 저장·취소 가드는 `keyWindow`만 확인했음. `SecretsModel.copyRow` 문구와 `docs/ux-flows.md §3.8` 예시가 서로 달랐음(코드가 설정 시간·조건을 정확히 설명).
+- **근거**: 코드 근거·회귀 테스트 (`TaskNotificationNavigationPolishTests` 5개 통과, 소스 불변식·복사 문구·문서 정합성 포함; 헤드리스 G1~G4는 컴파일 실패로 미실행, 실제 알림 클릭·실제 한글 IME 조합은 미검증)
+- **영향**: 알림 클릭 시 편집 중 한글 조합·초안을 잃거나 다른 업무로 전환될 위험, 복사 안내 문서와 실제 문구 불일치.
+- **제안(반영 완료)**: 공용 `worklogMainWindowChainHasMarkedText()`를 추가해 키 창 상태와 무관하게 모든 메인 창과 `attachedSheet` 체인에서만 조합을 검사(체인 밖 키 창·패널은 무시)하고 `AppController`·`TaskDetailScreen`·`TaskEditingSheets`가 같은 판정을 사용. 조합 중 알림 요청 보류·첫 요청 유지·조합 종료 후 공통 경로 재진입·상세 닫기/재시작 시 대기 취소를 유지. 헤드리스 G1·G4에 공용 판정 확인 추가. `ux-flows.md §3.8`을 실제 복사 문구("복사했습니다. N초 후 같은 복사 항목이 남아 있을 때만 지웁니다.", 값·key 미표시)에 맞추고 `ux-verification.md`·`task-notification-navigation.md`를 최신 코드·검증 결과로 갱신. Core 계약(`Models.swift` 등)·기존 DB Migration SQL은 변경하지 않음.
+
+---
+
 ### [낮음] 후속 후보 — 추후 관찰·검토 대상
 - Cycle 8 교차 검토에서 남았던 `MeetingAudioViews.swift` 잔여 `.foregroundStyle(.orange)` 경고와 `CapturePanel`·`SearchPanel`·`SecretsScreen`·`SecretEditorView` 960pt/VoiceOver/대비 높이기 점검 항목은 Cycle 9에서 처리했다.
-- 실제 화면 렌더링·VoiceOver 발화·한글 IME 조합·200% 글자 확대·대비 높이기 실제 전환은 이번 Cycle 9에서 자동 검증하지 못했으므로, 다음 GUI 검증 세션에서 확인할 후속 후보다.
+- 실제 화면 렌더링·VoiceOver 발화·한글 IME 조합·200% 글자 확대·대비 높이기 실제 전환은 Cycle 9에서 자동 검증하지 못했으므로, 다음 GUI 검증 세션에서 확인할 후속 후보다.
+- Cycle 10에서도 실제 화면 렌더링·VoiceOver 실제 발화·한글 IME 조합(알림 클릭 중 포함)·200% 글자 확대·대비 높이기 실제 전환·실제 키보드/포커스 이동·실제 macOS 알림 클릭은 실행하지 못했다. 헤드리스 G1~G4(`scripts/maclab/run-task-navigation-check.sh`)는 `MeetingCohereEngine.swift`의 `FluidAudio` import가 요구하는 `MachTaskSelfWrapper` 모듈을 검사 빌드 입력에 추가하지 않아 컴파일 단계에서 실패하므로, 다음 GUI 검증 세션에서 확인할 후속 후보다.
 
 ---
 
 ## 완료 이력
+- **Cycle 10 — Cycle 10 PR (2026-12-24 13:13 KST 작성)**: UX-42 ~ UX-45 완료 (`DayScreen` 한국어 날짜·시각 통일·`DayFlowLayout`/`ViewThatFits`·대비 높이기·접근성, `SettingsScreen` `field`/`numberField` 유연 레이아웃·대비 높이기·접근성·Secret 격리, Secret 휴지통 문구·대비·유연 폭·접근성·`purgeTitle`/포커스 정리, 알림 업무 전환 공용 `worklogMainWindowChainHasMarkedText()` IME 판정·`SecretsModel.copyRow` 문구 문서 정합성 + 신규 `DayUIUXPolishTests`·`SettingsUIUXPolishTests`·`TrashUIUXPolishTests`·`TaskNotificationNavigationPolishTests` 17개 + 읽기 전용 교차 검토에서 재현한 메인 창 체인 밖 키 창 조합 차단 지적 반영). 검증: macOS 26 SDK `swift build --build-tests --disable-sandbox` exit 0, `swift test --disable-sandbox` 1,373/1,373 통과, `scripts/check-macos.sh` 11단계 전체 통과(206초). 미검증(실행 못 함): 실제 화면 렌더링·840/960/1280pt 시각 배치·스크린샷·AX 트리 자동 조회·VoiceOver 실제 발화·한글 IME 조합(알림 클릭 중 포함)·200% 글자 확대·대비 높이기 실제 전환·실제 키보드/포커스 이동·실제 macOS 알림 클릭(비대화형 셸이라 GUI/TCC 수동 세션 미실행), 헤드리스 G1~G4(검사 빌드에 `MachTaskSelfWrapper` 모듈 누락으로 컴파일 단계 exit 1). `scripts/release.sh`와 앱 배포는 수행하지 않았다.
 - **Cycle 9 — Cycle 9 PR (2026-12-24 07:56 KST 작성, 머지 전)**: UX-38 ~ UX-41 완료 (주간보고·성과자료 헤더/기간/보관함/근거/전환 날짜, 회의록 경고/한국어 녹음 날짜/유연 폭/IME 가드, 빠른 입력 복구 초안 안내·검색 필터 2행·Secret 선택 대비, Secret 목록/편집 유연 폭·버전 날짜·접근성 + 신규 `ReportsUIUXPolishTests`·`MeetingUIUXPolishTests`·`CaptureSearchUIUXPolishTests`·`SecretsUIUXPolishTests` 24개 + 읽기 전용 교차 검토에서 재현한 업무 행 중복 툴팁·월간 이상 주간보고 전환 안내 지적 반영). 검증: macOS 26 SDK `swift build --build-tests --disable-sandbox` 통과(변경 파일 경고 0건), `swift test --disable-sandbox` 1,356/1,356 통과, `scripts/check-macos.sh` 11단계 전체 통과(206초). 미검증: 실제 화면 렌더링·840/960/1280pt 시각 배치·스크린샷·AX 트리 자동 조회·VoiceOver 실제 발화·한글 IME 조합·200% 글자 확대·대비 높이기 실제 전환·실제 키보드/포커스 이동(비대화형 셸 세션이라 GUI 검증 미실행, 통과로 간주하지 않음). PR 머지·`scripts/release.sh` 실행은 범위 밖으로 수행하지 않았다.
 - **Cycle 7 — PR #119 (`3826a59`, 2026-12-22 18:40 KST 머지)**: UX-27 ~ UX-32 완료 (`PromptEditorView` 4버튼 푸터 `ViewThatFits`·편집 대상 VoiceOver, `DiagnosticSettingsSection` 저장 불가 경고 대비 높이기·액션 바 `ViewThatFits`·`ProgressView` 분리, `TaskNotificationScheduler` 마감 알림 `KoreanDateLabel`, `MeetingsScreen` 헤더/고아 녹음 `ViewThatFits`·배너 닫기 겹침 방지, `ProjectCreationSheet` 유연 폭·툴팁, `RelatedRecordPicker` 단축키 VoiceOver·툴팁 + 읽기 전용 교차 검토 M1 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,301/1,301 통과, `distribution/tests` 64/64 OK(2 skip), `WorkLogReviewCycle7.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(11m43s).
 - **Cycle 6 — PR #116 (`9a21bf6`, 2026-12-22 16:48 KST 머지)**: UX-22 ~ UX-26 완료 (`GraphScreen`/`AppRootView` 명시적 `WorkCalendar`·인스펙터 날짜 통일·`ViewThatFits`, `SourceActivityDetailView` `ko_KR`/calendar/timeZone·좁은 헤더/액션, `BackupScreen` `ko_KR` 타임스탬프·실패 경고 대비 높이기, `SettingsScreen` 푸터/API 키 `ViewThatFits`·오류 배너 대비 높이기, `ActivityIntegrationSettingsView` 줄바꿈·`ViewThatFits`·`ProgressView` VoiceOver + 읽기 전용 교차 검토 반영). 검증: macOS 26 SDK `swift build --build-tests` 통과(변경 파일 경고 0건), `swift test` 1,301/1,301 통과, `distribution/tests` 63/63 OK(2 skip), `WorkLogReviewCycle6.app --ui-test-fixture empty|many` 기동 확인, GitHub Actions `macOS build/build-and-test` 통과(8m28s).

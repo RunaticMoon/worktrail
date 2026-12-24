@@ -181,6 +181,21 @@ private struct WorkLogKeyboardActivation: ViewModifier {
     (NSApp.keyWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
 }
 
+/// Composition in the task editor's main window or its attached sheet chain.
+/// A notification activates the main window first, so the key window can be nil
+/// or unrelated while a task editor or nested editing sheet still composes text.
+/// Panels outside that chain never block task-editor actions.
+@MainActor func worklogMainWindowChainHasMarkedText() -> Bool {
+    for main in NSApp.windows where main.accessibilityIdentifier() == AppController.mainWindowAccessibilityIdentifier {
+        var window: NSWindow? = main
+        while let current = window {
+            if (current.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return true }
+            window = current.attachedSheet
+        }
+    }
+    return false
+}
+
 /// Shortcuts that must work while a text control is first responder. Callers
 /// handle only their explicit chords; ordinary typing stays with the responder.
 @MainActor struct WorkLogKeyHandler: NSViewRepresentable {

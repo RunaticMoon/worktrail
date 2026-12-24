@@ -1,6 +1,6 @@
 # UX 검증 결과 (UXFL-E55A, 2026-10-05 KST)
 
-**최신 2026-10-10 실제 Mac UI 검증은 [§5](#maclab-2026-10-10)를 참고한다.** Memo·Task·검색·주간보고의 주요 실제 동선은 확인했고 Secret은 부분 통과이며, 한글 IME 조합·VoiceOver 등 남은 범위는 별도로 표시했다. §5는 `origin/main` 통합 전 결과이며, §1–4와 §6은 이전 검증 기록을 보존한 내용이다.
+**최신 검증 기록은 [§7 Cycle 10](#cycle-10-2026-12-24)(2026-12-24 KST, 자동 검증·실행 못 함 구분)이다.** 실제 Mac GUI 검증이 포함된 마지막 절은 [§5](#maclab-2026-10-10)(2026-10-10)를 참고한다. Memo·Task·검색·주간보고의 주요 실제 동선은 확인했고 Secret은 부분 통과이며, 한글 IME 조합·VoiceOver 등 남은 범위는 별도로 표시했다. §5는 `origin/main` 통합 전 결과이며, §1–4와 §6은 이전 검증 기록을 보존한 내용이다.
 
 대상: 브랜치 `wlog-uxfl/uxfl-e55a-ux-flows`, 검증 대상 커밋 `02fdf34`. 이 문서와 함께 `Tests/WorkLogCoreTests/UXFlowVerificationTests.swift`(8개 테스트)를 추가했다.
 기준: `request.md`의 "필수 검증", `docs/ux-flows.md`, `docs/ux-components.md`, `AGENTS.md`.
@@ -50,8 +50,8 @@ CI에서 하는 일은 macOS 빌드·타입 검사와 Core 테스트, DMG 생성
 
 Core에서 결함이나 실패한 재현은 발견하지 않았다.
 
-알려진 차이:
-- Secret 복사 피드백(`SecretsModel.copyRow`)의 문구 "복사했습니다. 120초 후 같은 복사 항목이 남아 있을 때만 지웁니다."는 `ux-flows.md §3.8`의 예시("‘key’ 값을 복사했습니다 · 120초 후 클립보드 비움")와 다르다. 값을 노출하지 않으므로 보안 문제는 아니며, 현재 문구가 클립보드를 비우는 조건을 더 정확히 설명한다.
+정리된 차이:
+- Secret 복사 피드백(`SecretsModel.copyRow`)은 "복사했습니다. N초 후 같은 복사 항목이 남아 있을 때만 지웁니다."(N은 설정값, 기본 120초)로 값을 노출하지 않고 클립보드를 비우는 조건을 정확히 설명한다. `ux-flows.md §3.8`의 예시 문구를 이 실제 문구에 맞춰 정리했다.
 
 관찰 사항(결함 아님):
 - ⑦의 화면 보존 로직(`ReportsModel.runGeneration`의 `preservesDisplay`)은 초안을 만든 주체(AI/결정적)와 상관없이 동작한다. 테스트한 경로는 결정적 재생성과 AI 실패 후 대체 경로다. 유효한 AI JSON으로 성공한 재생성 경로는 화면 보존 관점에서 별도로 테스트하지 않았다.
@@ -314,3 +314,45 @@ scripts/maclab/keyboard-flow.js:337:        key(18, ['command down', 'option dow
 | `keyboard-flow.js:275–278,339–343` | ⌃Tab/⌃⇧Tab으로 빠른 입력 유형·오늘 탭 순환. 숫자 조합 없음 |
 | `capture-search-flow.js:244,271`, `search-roundtrip.js:142` | ⌃⌥Space / ⌃⌥D 전역 핫키. keycode 2는 문자 D이며 숫자 2는 keycode 19 |
 | 검색 범위 전환 | 전체 JavaScript에 ⌘3/⌃3로 Secret 범위를 고르는 호출 없음. `search-roundtrip.js`·`capture-search-flow.js`는 일반 메모 검색·원문 왕복만 수행하여 수정 불필요. 현재 범위는 패널 ⌘1–5 / 메인 ⌃1–5 = 전체/기록/업무/Secret/리포트로 README와 이 문서의 옛 설명을 정정 |
+
+<a id="cycle-10-2026-12-24"></a>
+
+## 7. Cycle 10 검증 기록 (2026-12-24 KST)
+
+대상: 브랜치 `improve/ux-cycle-10-polish`의 Cycle 10 커밋(`f2b6e67`, `0b14f52`, `ac81e32`, `6997ef8`) + 문서 변경. 가짜 fixture·임시 저장소만 사용했고 실제 사용자 데이터·Keychain·Codex 토큰·운영 앱 설치는 열지 않았다.
+
+### 7.1 실행한 검증
+
+| # | 명령 | 결과 |
+|---|---|---|
+| 1 | `swift build --build-tests --disable-sandbox` | exit 0 (Build complete) |
+| 2 | `swift test --disable-sandbox` | exit 0 · **1,373개 실행, 실패 0** (신규 Cycle 10 회귀 17개 포함) |
+| 3 | `scripts/check-macos.sh` | exit 0 · 11단계 전체 통과, 206초 |
+| 4 | `bash scripts/maclab/run-task-navigation-check.sh` | 실패(exit 1), 컴파일 단계에서 중단 → 11그룹 실행 못 함 |
+
+- `scripts/check-macos.sh`는 SwiftPM이 내부에서 중첩 `sandbox-exec`를 실행하다 막힌 첫 시도 뒤 바깥 샌드박스 밖에서 실행해 통과했다.
+- 헤드리스 검사는 `MeetingCohereEngine.swift:3`의 `import FluidAudio`가 요구하는 `MachTaskSelfWrapper` 모듈이 검사 빌드 입력에 없어 `error: missing required module 'MachTaskSelfWrapper'`로 실패했다. 이 실패는 이번 문서·UI 변경과 무관한 검사 스크립트 입력 누락이며 11그룹의 동작 판정 결과가 아니다.
+
+### 7.2 자동 검증으로 확인한 범위
+
+| 항목 | 근거 | 결과 |
+|---|---|---|
+| 오늘 화면 한국어 날짜·시각, `WorkCalendar` calendar/timeZone·업무일 기준 | `DayUIUXPolishTests.testDayScreenUsesWorkCalendarKoreanDateAndTimeFormatting`, `testKoreanDateTimeRuleUsesSeoulCalendarAcrossDayBoundary` | 통과 |
+| 오늘 화면 대비 높이기·좁은 폭 래핑·툴팁·VoiceOver 라벨 소스 불변식 | `DayUIUXPolishTests.testDayScreenHonorsIncreasedContrastAndWrapsNarrowLayouts`, `testDayScreenExposesTooltipsAndVoiceOverLabels` | 통과(정적 소스 검사) |
+| 설정 화면 테마·대비 높이기·유연 폭·접근성·Secret 설정 격리 | `SettingsUIUXPolishTests` 4개 | 통과(정적 소스 검사) |
+| Secret 휴지통 문구·대비·레이아웃·접근성·키보드 흐름 | `TrashUIUXPolishTests.testSecretTrashScreensUseThemeContrastAndConsistentKoreanCopy`, `testSecretTrashScreensExposeAccessibilityLabelsHintsAndKeyboardFlow` | 통과(정적 소스 검사) |
+| Secret 휴지통 복원·이력·영구 삭제·잠금·값 비유입 | `TrashUIUXPolishTests.testSecretTrashFlowKeepsVaultOnlyIsolation`, `testFakeTrashFlowRestoresHistoryPurgesCurrentCopyAndNeverLeaksValues` | 통과(가짜 데이터 Core 실행) |
+| 알림 업무 전환 공용 IME 판정·대기/재진입/취소 경로 소스 불변식 | `TaskNotificationNavigationPolishTests.testTaskEditorCompositionProbeCoversEveryMainWindowAndSheetChain`, `testNotificationNavigationDefersCompositionAndResumesThroughSharedPath`, `testNotificationClickUsesProductionCallbackAndSharedOpenPath` | 통과(정적 소스 검사) |
+| Secret 복사 안내 시간·key/값 미노출·문서 정합성 | `TaskNotificationNavigationPolishTests.testSecretCopyFeedbackUsesConfiguredDelayAndNeverEchoesKeyOrValue`, `testUIFlowSecretCopyFeedbackMatchesModelWording` | 통과(Core 실행 + 문서 검사) |
+
+### 7.3 실행 못 함 (통과로 간주하지 않음)
+
+| 항목 | 상태 | 사유 |
+|---|---|---|
+| 실제 화면 렌더링, 840·960·1280pt 시각 배치, 스크린샷, AX 트리 자동 조회 | 실행 못 함 | 비대화형 셸 세션이라 GUI 앱 창·화면 자동화(TCC) 권한이 필요한 수동 앱 세션을 열지 않았고 `scripts/check-macos.sh`에도 GUI 자동 조작이 없다. |
+| VoiceOver 실제 발화·탐색 순서 | 실행 못 함 | 위와 같음. `DayUIUXPolishTests`·`SettingsUIUXPolishTests`·`TrashUIUXPolishTests`는 접근성 라벨·힌트·툴팁 존재를 소스에서 확인했을 뿐 실제 발화를 검증하지 않는다. |
+| 한글 IME 조합 중 알림 클릭·업무 전환 대기, 200% 글자 확대, 대비 높이기 실제 전환, 실제 키보드/포커스 이동 | 실행 못 함 | 비대화형 셸이라 실제 입력 소스·시스템 접근성 설정·키 이벤트를 조작하지 못했다. 알림 클릭과 한글 IME 조합은 수동 대화형 세션에서 재검증해야 한다. |
+| 실제 macOS 알림 클릭과 헤드리스 G1~G4 11그룹 | 실행 못 함 | 실제 알림은 GUI 세션·가짜 리뷰 번들 권한이 필요하다. G1~G4는 `run-task-navigation-check.sh`가 `MachTaskSelfWrapper` 모듈 누락으로 컴파일 단계에서 exit 1로 중단해 실행하지 못했다. |
+| `scripts/release.sh`와 앱 배포 | 실행 안 함 | 작업 지시에서 제외됐고 이번 Cycle 10 범위가 아니다. |
+
+구현 변경의 상세는 `docs/ux-backlog.md`의 Cycle 10(UX-42~UX-45), 알림·IME 기록은 `docs/task-notification-navigation.md`를 따른다.

@@ -21,7 +21,8 @@ DB·마이그레이션·Secret·AI 입력 계약은 바꾸지 않는다. #50의 
 - OCI의 일회용 `swift:6.3.3-noble` arm64 컨테이너: 빌드, 신규 12개, 기존 업무 편집 13개, 전체 **1,146개 통과**(88.153초). 이미지 digest `sha256:1038d54c80063f5cdfabc4560990c30af64b5de8ebf28161deb22ca4ad5db866`. 컨테이너에만 SQLite 개발 패키지를 설치했고 호스트·운영 서비스는 변경하지 않았다.
 - 최초 양쪽 전체 검사는 저장된 상태 사유를 미저장으로 오판하여 기존 `TaskEditingWorkflowTests` 1개가 실패했다. 저장 성공 기준을 추가한 뒤 기존 테스트를 수정하지 않고 전체 재실행이 통과했다.
 - 배포 도구 `python3 -m unittest discover -s distribution/tests -v`: 60개 중 55개 통과, 환경 조건에 따른 5개 skip. 실제 사용자 Keychain을 검사하지 않았다.
-- `bash scripts/maclab/run-task-navigation-check.sh`: 실제 `AppController`와 모델의 통합 회귀 7그룹 통과. 취소 후 A 저장, 명시적 폐기, 동일 선택, 중첩 업무 정보 편집의 A 귀속, 부모 초안 재확인, 첫 대기 대상 유지/닫기 정리, 조회 실패 재시도를 검사한다. 앱 진입점과 실제 전역 핫키 어댑터만 테스트 대역으로 바꾸며 네트워크를 차단한다. 창·알림·IME는 이 검사에서 실행하지 않는다.
+- `bash scripts/maclab/run-task-navigation-check.sh`: 실제 `AppController`와 모델의 헤드리스 통합 회귀. 기존 기록은 7그룹 통과이며, 취소 후 A 저장, 명시적 폐기, 동일 선택, 중첩 업무 정보 편집의 A 귀속, 부모 초안 재확인, 첫 대기 대상 유지/닫기 정리, 조회 실패 재시도를 검사했다. 이후 G1~G4(키 창이 아닌 메인 창의 조합 중 업무 열기 보류, 중첩 편집창 닫힘 뒤 조합 종료 시 재개, 조합 대기 중 상세 닫기 시 대기 취소, 업무 편집창 밖 패널의 조합은 이동을 막지 않음)를 화면 없는 가짜 텍스트 편집기로 검사하는 11그룹이 추가되어 있다. 앱 진입점과 실제 전역 핫키 어댑터만 테스트 대역으로 바꾸며 네트워크를 차단한다. Cycle 10 비대화형 셸에서는 중첩 `sandbox-exec` 제한 때문에 샌드박스 밖에서 다시 실행했으나, 검사 빌드가 `MeetingCohereEngine.swift:3`의 `import FluidAudio`가 요구하는 `MachTaskSelfWrapper` 모듈을 찾지 못해 컴파일 단계에서 실패(exit 1)했고 11그룹을 실행하지 못했다(실행 못 함). 실제 창·알림·실제 IME 입력은 이 검사에서도 실행하지 않는다.
+- 2026-12-24 KST Cycle 10 재검증: `swift build --build-tests --disable-sandbox` exit 0, `swift test --disable-sandbox` **1,373개 실행·실패 0**(신규 `TaskNotificationNavigationPolishTests` 5개 포함), `scripts/check-macos.sh` 11단계 전체 통과(206초). 이 검사들은 빌드·Core 회귀·배포 도구 검사이며 실제 창·알림·실제 IME 입력을 실행하지 않는다.
 
 ### 화면·알림 확인 범위
 
@@ -47,11 +48,13 @@ OS 알림을 사용할 수 없는 검증 환경에는 명시적 `--ui-test-task-
 
 이 M1 화면에는 다른 작업이 남긴 시스템 창 두 개가 앞에 떠 있었다. 2026-10-29 15:18 KST `swift-package`가 요청한 키체인 SecurityAgent 대화상자(요청 프로세스는 이미 종료)와 다른 앱의 충돌 보고 창이다. 이 창들을 건드리지 않았다. SecurityAgent 창이 키보드 초점을 가져가 System Events 키 입력이 앱에 전달되지 않았다(같은 Escape를 앱 프로세스에 직접 보내면 확인창이 정상 종료됨). 그래서 이번 실행은 로컬 helper 사본에서 키 입력(cancel의 Escape, same의 저장 단축키 등)을 `CGEventPostToPid`로 앱 프로세스에 직접 보내고, discard의 "입력 버리고 이동" 버튼은 겹침을 피하려 AX `AXPress`로 눌렀다. 이 `AXPress` 호출은 `-25205`를 반환했지만 B가 열리고 입력이 비어 있는 상태 검사로 실제 동작을 확인했다(`axPressCode: -25205`, `discardOpensB: true`). 알림 클릭 자체는 실제 HID 마우스 이벤트다. 저장소의 helper는 기본 System Events 키 입력과 좌표 클릭을 유지한다.
 
-### 한글 IME 조합 중 알림 (부분 확인)
+### 한글 IME 조합 중 알림
 
 스크립트 검사는 통과하지 못했고 아래는 수동 관찰이다. 두벌식 입력으로 A의 진행 기록 끝에 `하`를 조합한 상태에서 실제 알림을 클릭했다(`actualNotificationClicked=true`). 클릭 직후 이동 확인창이 표시되어 "조합 중 확인창 없음" 판정은 실패로 기록되었다. 이어서 Escape를 앱 프로세스에 직접 보내 계속 편집을 선택한 뒤 AX로 읽은 A의 진행 기록은 기존 문구 + `하`였다. 입력 손실이나 B로의 이동은 관찰되지 않았다. 실행 후 입력 소스는 ABC로 복원했다.
 
-다만 "조합이 끝날 때까지 대기" 경로는 이 화면에서 검증하지 못했다. 알림 클릭 없이 콜백만 호출한 경우에도 조합 문자가 보이는 상태에서 확인창이 바로 표시되었다. 대기 판정은 `NSApp.keyWindow`의 first responder를 확인하는데, 위 SecurityAgent 창이 키 창 상태를 가져간 것으로 보이며(앱의 AX focused window가 비어 있음) 이 환경에서는 조합 중 여부를 판정할 수 없다. 따라서 실제 알림 클릭이 조합을 먼저 확정했는지, 대기 경로가 정상 동작하는지는 **미확정**이다. 남은 시스템 대화상자를 사용자가 닫은 뒤 일반 키 입력으로 재검증해야 한다.
+이 실패 기록은 `b0a50df`(v0.16.2) 리뷰 번들에서의 관찰이다. 이후 `97c9496`·`305c7b3`·`144bbe8`에서 알림 업무 열기의 공통 경로가 한글 조합을 보류하도록 보완했다. `AppController.taskEditorHasMarkedText`는 키 창 상태와 무관하게 모든 메인 창(`worklog.main.window`)과 첨부 시트(`attachedSheet`) 체인에서 `hasMarkedText()`를 확인하며(체인 밖의 키 창·패널 조합은 무시한다), 업무 상세·중첩 편집창의 저장·취소 가드도 공용 `worklogMainWindowChainHasMarkedText()`로 같은 판정을 쓴다(`KeyboardNavigation.swift:188`, `AppController.swift:432-437`, `TaskDetailScreen.swift:352-354`, `TaskEditingSheets.swift:187-189`). 조합 중이면 첫 요청을 `deferredTaskNavigation`에 유지하고 조합이 끝날 때까지 기다렸다가 공통 `resumeDeferredTaskNavigation()`으로 재진입한다. 업무 상세를 닫거나 재시작하면 대기를 취소한다. 조합이 끝나기 전에는 모델 입력이나 업무 선택을 바꾸지 않는다.
+
+이 대기 경로는 화면 없는 가짜 텍스트 편집기·가짜 메인 창·DEBUG override를 쓰는 헤드리스 G1~G4 검사와 Core 소스 불변식 회귀 테스트(`TaskNotificationNavigationPolishTests`)로 검사한다. G1~G4는 `scripts/maclab/task-navigation-check.swift:232-236`, `326-331`에 공용 판정 확인을 포함해 추가되어 있으나, 이번 비대화형 셸에서는 중첩 `sandbox-exec` 제한을 피해 샌드박스 밖에서 재실행했을 때 검사 빌드가 `MachTaskSelfWrapper` 모듈을 찾지 못해 컴파일 단계에서 실패(exit 1)했고 11그룹을 실행하지 못했다(실행 못 함). Core 회귀 테스트는 `swift test`로 실행했고 5개 모두 통과했다. **실제 macOS 알림 클릭과 실제 한글 IME 조합 입력으로 현재 코드의 대기 경로를 재실행한 결과는 없으며 이번 비대화형 세션에서 실행하지 못했다(실행 못 함: GUI 세션·TCC 화면 자동화 권한이 필요한 수동 앱 세션을 열지 않음).** 위 `b0a50df` 수동 관찰이나 헤드리스 검사는 실제 IME·창 활성화·알림 클릭을 대신하지 않는다. 남은 시스템 대화상자를 사용자가 닫은 뒤 일반 키 입력으로 재검증해야 한다.
 
 ### 사용자 설치본
 

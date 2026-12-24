@@ -34,6 +34,26 @@ import WorkLogCore
     @Environment(\.colorSchemeContrast) private var contrast
     private let regions = ["timeline", "tasks", "memos", "github", "jira"]
 
+    private var mutedText: Color {
+        contrast == .increased ? WorkLogTheme.text : WorkLogTheme.muted
+    }
+
+    /// Formats instants with the screen's WorkCalendar time zone and Korean locale instead of
+    /// the system time zone. Used for timeline and source-activity times.
+    private func koreanTime(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened,
+                                        locale: Locale(identifier: "ko_KR"),
+                                        calendar: calendar.calendar,
+                                        timeZone: calendar.timeZone))
+    }
+
+    /// Korean date + time, e.g. "2026년 10월 5일(월) 오전 9:12".
+    private func koreanDateTime(_ date: Date) -> String {
+        let day = KoreanDateLabel.monthDayWeekday(calendar.workDate(of: date), calendar: calendar,
+                                                  includeYear: true)
+        return "\(day) \(koreanTime(date))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             dateControls
@@ -45,7 +65,9 @@ import WorkLogCore
             if let box = model.box {
                 if box.isPast {
                     Label("당시 상태 · \(KoreanDateLabel.monthDayWeekday(box.date, calendar: calendar)) 종료 기준", systemImage: "clock.arrow.circlepath")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .font(.callout).foregroundStyle(mutedText)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.summary != nil || model.weekSummary != nil {
                     daySummaryStrip(box)
@@ -78,7 +100,10 @@ import WorkLogCore
                     default: timeline(box)
                     }
                     Text("⌘[·⌘] 날짜 이동 · ⌘T 오늘 · ⌃Tab 영역 전환 · ↑↓ 선택 · Return 열기")
-                        .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        .font(.callout).foregroundStyle(mutedText)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("단축키: Command 여는 대괄호 또는 닫는 대괄호 날짜 이동, Command T 오늘, Control Tab 영역 전환, 위아래 화살표 선택, Return 열기")
             } else if model.errorMessage == nil {
                 StateView(kind: .empty, title: "날짜를 선택하세요", detail: "기록을 불러오면 활동·업무·메모와 GitHub·Jira 기록을 보여드립니다.")
             }
@@ -127,7 +152,10 @@ import WorkLogCore
             HStack(spacing: 8) { dateNavigation; Spacer(minLength: 12); reportMenu; captureButton }
             VStack(alignment: .leading, spacing: 8) {
                 dateNavigation
-                HStack(spacing: 8) { reportMenu; captureButton }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { reportMenu; captureButton }
+                    VStack(alignment: .leading, spacing: 8) { reportMenu; captureButton }
+                }
             }
         }
     }
@@ -173,6 +201,8 @@ import WorkLogCore
     private var heldToggle: some View {
         Toggle("보류·취소 포함", isOn: $model.includeHeldAndCancelled)
             .toggleStyle(.switch).controlSize(.small).font(.callout)
+            .worklogHelp("보류·취소 업무를 업무 상태 목록에 포함")
+            .accessibilityHint("켜면 보류·취소 업무를 목록에 표시합니다")
     }
 
     private var dateNavigation: some View {
@@ -193,22 +223,43 @@ import WorkLogCore
                           summary: summary.state == .confirmed ? "확정" : "초안",
                           isExpanded: $showsSummary) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    StatusBadge(label: summary.state == .confirmed ? "확정" : "초안", systemImage: "doc.text", tone: .neutral)
-                    if let onOpenDailyPerformance {
-                        Button("성과자료에서 열기") { onOpenDailyPerformance(model.selectedDate) }
-                            .controlSize(.small)
-                            .worklogHelp("이날 일간 성과자료 편집 화면에서 열기")
-                    }
-                }
-                HStack {
-                    Text(summary.createdAt, style: .date)
-                    Text(summary.createdAt, style: .time)
-                }.font(.callout).foregroundStyle(WorkLogTheme.muted).environment(\.timeZone, calendar.timeZone)
-                Text(summary.content).textSelection(.enabled)
+                aiSummaryHeader(summary)
+                Text(koreanDateTime(summary.createdAt))
+                    .font(.callout)
+                    .foregroundStyle(mutedText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("AI 정리 생성 시각, \(koreanDateTime(summary.createdAt))")
+                Text(summary.content)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func aiSummaryHeader(_ summary: ReportVersion) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                aiSummaryStateBadge(summary)
+                if let onOpenDailyPerformance { openDailyPerformanceButton(onOpenDailyPerformance) }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                aiSummaryStateBadge(summary)
+                if let onOpenDailyPerformance { openDailyPerformanceButton(onOpenDailyPerformance) }
+            }
+        }
+    }
+
+    private func aiSummaryStateBadge(_ summary: ReportVersion) -> some View {
+        StatusBadge(label: summary.state == .confirmed ? "확정" : "초안", systemImage: "doc.text", tone: .neutral)
+    }
+
+    private func openDailyPerformanceButton(_ action: @escaping (WorkDate) -> Void) -> some View {
+        Button("성과자료에서 열기") { action(model.selectedDate) }
+            .controlSize(.small)
+            .worklogHelp("이날 일간 성과자료 편집 화면에서 열기")
     }
 
     /// Applies the selected summary chip to the task column without changing the loaded day box.
@@ -256,7 +307,7 @@ import WorkLogCore
 
     @ViewBuilder private func dailySummaryChips(_ box: DayBox) -> some View {
         if let summary = model.summary {
-            HStack(spacing: 8) {
+            DayFlowLayout(spacing: 8) {
                 summaryChip(
                     title: "\(box.isToday ? "오늘 완료" : "이날 완료") \(summary.completedOnDayCount)",
                     systemImage: "checkmark.circle", tone: .success, filter: .completedOnDay,
@@ -278,6 +329,7 @@ import WorkLogCore
                         help: "보류 중인 업무만 업무 상태에서 보기 · 보류·취소 포함을 켜고 다시 누르면 전체")
                 }
             }
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -304,6 +356,7 @@ import WorkLogCore
         }
         .controlSize(.small)
         .accessibilityLabel(title)
+        .accessibilityHint(isActive ? "업무 상태 필터 해제" : "업무 상태에서 이 조건만 표시")
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .worklogHelp(help, keys: isActive ? "다시 누르면 전체" : nil)
     }
@@ -320,22 +373,40 @@ import WorkLogCore
 
     @ViewBuilder private var weeklySummaryAndLinks: some View {
         if let week = model.weekSummary {
-            HStack(spacing: 8) {
-                Text(weeklySummaryText(week))
-                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
-                    .monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                if let onOpenWeeklyReport {
-                    Button("주간보고") { onOpenWeeklyReport(model.selectedDate) }
-                        .controlSize(.small)
-                        .worklogHelp("이 주의 주간보고 열기")
-                        .accessibilityLabel("주간보고 열기")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    weeklySummaryLabel(week)
+                    weeklyReportButtons
                 }
-                if let onOpenDailyPerformance {
-                    Button("일간 성과") { onOpenDailyPerformance(model.selectedDate) }
-                        .controlSize(.small)
-                        .worklogHelp("이날 일간 성과자료 열기")
-                        .accessibilityLabel("일간 성과자료 열기")
+                VStack(alignment: .leading, spacing: 8) {
+                    weeklySummaryLabel(week)
+                    weeklyReportButtons
                 }
+            }
+        }
+    }
+
+    private func weeklySummaryLabel(_ week: DayWeekSummary) -> some View {
+        Text(weeklySummaryText(week))
+            .font(.callout).foregroundStyle(mutedText)
+            .monospacedDigit()
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var weeklyReportButtons: some View {
+        HStack(spacing: 8) {
+            if let onOpenWeeklyReport {
+                Button("주간보고") { onOpenWeeklyReport(model.selectedDate) }
+                    .controlSize(.small)
+                    .worklogHelp("이 주의 주간보고 열기")
+                    .accessibilityLabel("주간보고 열기")
+            }
+            if let onOpenDailyPerformance {
+                Button("일간 성과") { onOpenDailyPerformance(model.selectedDate) }
+                    .controlSize(.small)
+                    .worklogHelp("이날 일간 성과자료 열기")
+                    .accessibilityLabel("일간 성과자료 열기")
             }
         }
     }
@@ -389,22 +460,31 @@ import WorkLogCore
             sourceActivityRow(record, region: "timeline", rowID: entry.id)
         } else {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: timelineIcon(entry.kind)).foregroundStyle(WorkLogTheme.muted).accessibilityHidden(true)
+                Image(systemName: timelineIcon(entry.kind)).foregroundStyle(mutedText).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(label(entry))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         if let time = entry.effectiveTime {
-                            Text(time, style: .time).monospacedDigit().environment(\.timeZone, calendar.timeZone)
+                            Text(koreanTime(time))
+                                .monospacedDigit()
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                    }.font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    }.font(.callout).foregroundStyle(mutedText)
                     if let id = entry.taskId {
                         Button {
                             selectRow(entry.id, region: "timeline")
                             lastOpened["timeline"] = entry.id
                             onTask(id)
-                        } label: { Text(entry.title).font(.body.weight(.medium)).multilineTextAlignment(.leading) }
+                        } label: {
+                            Text(entry.title).font(.body.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         .buttonStyle(.plain).focusable(false)
+                        .worklogHelp("업무 상세 열기")
                         .accessibilityLabel("\(label(entry)), \(entry.title)")
                         .accessibilityHint("업무 상세 열기")
                     } else if [TimelineEntryKind.memo, .github, .jira].contains(entry.kind), entry.id.hasPrefix("memo:") {
@@ -412,13 +492,25 @@ import WorkLogCore
                             selectRow(entry.id, region: "timeline")
                             lastOpened["timeline"] = entry.id
                             onMemo(String(entry.id.dropFirst(5)))
-                        } label: { Text(entry.title).font(.body.weight(.medium)).multilineTextAlignment(.leading) }
+                        } label: {
+                            Text(entry.title).font(.body.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         .buttonStyle(.plain).focusable(false)
+                        .worklogHelp("메모 상세 열기")
                         .accessibilityLabel("\(label(entry)), \(entry.title)")
                         .accessibilityHint("메모 상세 열기")
-                    } else { Text(entry.title).font(.body.weight(.medium)) }
+                    } else {
+                        Text(entry.title).font(.body.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let detail = entry.detail, detail != entry.title, !detail.isEmpty {
-                        Text(detail).font(.body).foregroundStyle(WorkLogTheme.muted).textSelection(.enabled)
+                        Text(detail).font(.body).foregroundStyle(mutedText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.fixedSize(horizontal: false, vertical: true)
@@ -476,17 +568,23 @@ import WorkLogCore
             onMemo(record.id)
         } label: {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: presentation.symbol).foregroundStyle(WorkLogTheme.muted).accessibilityHidden(true)
+                Image(systemName: presentation.symbol).foregroundStyle(mutedText).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(presentation.sourceName)
                         Spacer(minLength: 8)
-                        Text(record.occurredAt, style: .time).monospacedDigit()
-                            .environment(\.timeZone, calendar.timeZone)
-                    }.font(.callout).foregroundStyle(WorkLogTheme.muted)
-                    Text(presentation.headline).font(.body.weight(.medium)).lineLimit(2)
+                        Text(koreanTime(record.occurredAt)).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }.font(.callout).foregroundStyle(mutedText)
+                    Text(presentation.headline).font(.body.weight(.medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let subtitle = presentation.subtitle {
-                        Text(subtitle).font(.callout).foregroundStyle(WorkLogTheme.muted).lineLimit(1)
+                        Text(subtitle).font(.callout).foregroundStyle(mutedText)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -494,7 +592,7 @@ import WorkLogCore
         }
         .buttonStyle(.plain).focusable(false)
         .help([presentation.headline, presentation.subtitle].compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityLabel("\(presentation.sourceName) 활동, \(presentation.headline)" + (presentation.subtitle.map { ", \($0)" } ?? ""))
+        .accessibilityLabel("\(presentation.sourceName) 활동, \(koreanTime(record.occurredAt)), \(presentation.headline)" + (presentation.subtitle.map { ", \($0)" } ?? ""))
         .accessibilityValue(selectedRows[region] == rowID ? "선택됨" : "")
         .accessibilityHint("Return으로 수집 활동 상세 열기")
         .accessibilityIdentifier("day.source.\(record.source.rawValue).\(record.id)")
@@ -520,9 +618,13 @@ import WorkLogCore
 
     private func taskColumnTitle(_ box: DayBox) -> some View {
         HStack(spacing: 6) {
-            Text("선택한 날짜의 업무 상태").font(.callout).foregroundStyle(WorkLogTheme.muted)
+            Text("선택한 날짜의 업무 상태").font(.callout).foregroundStyle(mutedText)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             if taskFilter != .all {
-                Text("· \(taskFilterTitle(in: box))").font(.callout).foregroundStyle(WorkLogTheme.text).lineLimit(1)
+                Text("· \(taskFilterTitle(in: box))").font(.callout).foregroundStyle(WorkLogTheme.text)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -615,12 +717,16 @@ import WorkLogCore
                                     HStack(alignment: .top, spacing: 12) {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(row.title).font(.body.weight(.medium)).foregroundStyle(WorkLogTheme.text)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
                                             if !row.projectIds.isEmpty {
                                                 Text(projectSummary(row.projectIds))
-                                                    .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                                    .font(.callout).foregroundStyle(mutedText)
+                                                    .multilineTextAlignment(.leading)
+                                                    .fixedSize(horizontal: false, vertical: true)
                                                     .help(row.projectIds.map { projectNames[$0] ?? "프로젝트" }.joined(separator: " · "))
                                             }
-                                            HStack(spacing: 12) {
+                                            DayFlowLayout(spacing: 12) {
                                                 if row.startedOnDay { Text("이날 시작") }
                                                 if row.completedOnDay { Text("이날 완료") }
                                                 if row.hasActivityOnDay {
@@ -637,7 +743,7 @@ import WorkLogCore
                                                         Text("마감 \(dueText)")
                                                     }
                                                 }
-                                            }.font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                            }.font(.callout).foregroundStyle(mutedText)
                                         }.frame(maxWidth: .infinity, alignment: .leading)
                                         Label {
                                             Text(row.status.koreanLabel).foregroundStyle(WorkLogTheme.text)
@@ -703,13 +809,19 @@ import WorkLogCore
                         }
                         ForEach(box.memos) { memo in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(memo.body).font(.body).lineLimit(8).textSelection(.enabled)
+                                Text(memo.body).font(.body).lineLimit(8)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                                    .help(memo.body)
                                 Button {
                                     selectRow(memo.id, region: "memos")
                                     lastOpened["memos"] = memo.id
                                     onMemo(memo.id)
                                 } label: { Label("원문 열기 · 업무 연결", systemImage: "arrow.up.right") }
                                     .focusable(false)
+                                    .worklogHelp("메모 원문 열기 · 업무 연결")
+                                    .accessibilityLabel("메모 원문 열기, 업무 연결")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12).padding(.horizontal, 8)
                             .background(rowBackground(memo.id, region: "memos"))
@@ -889,6 +1001,53 @@ import WorkLogCore
         case .checklistStatus: scope = "체크리스트"
         }
         return entry.toStatus.map { "\(scope) · \($0.koreanLabel)" } ?? scope
+    }
+}
+
+/// Left-aligned wrapping row used by day summary chips and task metadata so large counts
+/// and long labels wrap onto another line at 960pt and narrower widths instead of clipping.
+private struct DayFlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        let itemProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxRowWidth: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(itemProposal)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            maxRowWidth = max(maxRowWidth, x - spacing)
+        }
+        let width = maxWidth.isFinite ? min(maxWidth, maxRowWidth) : maxRowWidth
+        return CGSize(width: width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let itemProposal = ProposedViewSize(width: bounds.width, height: nil)
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(itemProposal)
+            if x > bounds.minX && x + size.width > bounds.minX + bounds.width {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y),
+                          proposal: ProposedViewSize(width: size.width, height: size.height))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 #endif

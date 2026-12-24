@@ -350,7 +350,7 @@ import WorkLogCore
     }
 
     private var hasMarkedText: Bool {
-        (NSApp.keyWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
+        worklogMainWindowChainHasMarkedText()
     }
 
     private func statusActions(_ detail: TaskDetail) -> some View {

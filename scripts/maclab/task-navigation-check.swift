@@ -232,6 +232,8 @@ private struct TaskNavigationCheckError: Error {
             try require(NSApp.keyWindow == nil, "G1 headless check must not have a key window")
             try require(!worklogHasMarkedText,
                         "G1 documents the old gap: key-window-only detection misses the editor")
+            try require(worklogMainWindowChainHasMarkedText(),
+                        "G1 common main-window chain probe must see the off-screen editor")
             controller.openTask(b.id)
             try require(controller.selectedTaskId == a.id && model.detail?.task.id == a.id
                         && controller.pendingTaskNavigation == nil && !controller.confirmsTaskNavigation,
@@ -324,6 +326,8 @@ private struct TaskNavigationCheckError: Error {
                                       replacementRange: NSRange(location: NSNotFound, length: 0))
             try require(panelEditor.hasMarkedText() && !fakePanel.isVisible && NSApp.keyWindow == nil,
                         "G4 panel composition must stay off screen without a key window")
+            try require(!worklogMainWindowChainHasMarkedText(),
+                        "G4 panel outside the main-window chain must not block task-editor guards")
             controller.openTask(b.id)
             try require(controller.selectedTaskId == b.id && model.detail?.task.id == b.id
                         && controller.pendingTaskNavigation == nil && !controller.confirmsTaskNavigation,
