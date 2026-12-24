@@ -108,7 +108,7 @@ import WorkLogCore
         }
         .sheet(isPresented: $showsTrash) {
             VStack(alignment: .leading, spacing: 12) {
-                ScreenHeader(title: "Secret 휴지통", purpose: "항목과 이전 버전을 함께 복원") {
+                ScreenHeader(title: "Secret 휴지통", purpose: "Secret 전용 · 항목과 이전 버전 복원") {
                     Button("닫기") { showsTrash = false }.worklogHelp("휴지통 닫기")
                         .focusable().worklogKeyboardActivation { showsTrash = false }
                         .keyboardShortcut(.cancelAction)
@@ -458,42 +458,71 @@ import WorkLogCore
     @State private var ownsClaim = false
     @State private var isActive = false
     @FocusState private var focusedAction: String?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var mutedText: Color {
+        contrast == .increased ? WorkLogTheme.text : WorkLogTheme.muted
+    }
+
+    private var purgeTitle: String {
+        guard let purgeId,
+              let item = model.trashItems.first(where: { $0.id == purgeId }),
+              !item.title.isEmpty else { return "선택한 Secret" }
+        return item.title
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             StatusBadge(label: model.isLocked ? "잠김" : "잠금 해제됨",
                         systemImage: model.isLocked ? "lock.fill" : "lock.open", tone: .neutral)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text(model.isLocked ? "Secret 휴지통 잠김" : "Secret 휴지통 잠금 해제됨"))
             if let message = model.message { InlineNotice(message: message) }
             if model.isLocked {
                 StateView(kind: model.isUnlocking ? .loading : .empty, title: "휴지통이 잠겨 있습니다",
-                          detail: "기기 인증 후 항목을 복원하거나 영구 삭제하세요.")
+                          detail: "기기 인증 후 Secret 항목과 이전 버전을 복원하거나 현재 보관함에서 영구 삭제할 수 있습니다.")
                 Button("잠금 해제", action: unlockTrash)
                     .focusable().focused($focusedAction, equals: "unlock")
                     .worklogKeyboardActivation {
                         if focusedAction == "unlock" { unlockTrash() }
                     }
-                    .disabled(model.isUnlocking).worklogHelp("Secret 휴지통 잠금 해제")
+                    .disabled(model.isUnlocking)
+                    .accessibilityLabel("Secret 휴지통 잠금 해제")
+                    .accessibilityHint("기기 인증 후 휴지통 항목과 이전 버전을 복원하거나 영구 삭제할 수 있습니다")
+                    .worklogHelp("Secret 휴지통 잠금 해제")
             } else if !model.canEdit(from: .main) {
                 StateView(kind: .failure, title: "빠른 입력창에서 편집 중입니다", detail: "빠른 입력창을 닫은 뒤 다시 시도하세요.",
                           actionTitle: "다시 시도", action: prepare)
             } else if model.hasRecoverableDraft {
                 StateView(kind: .failure, title: "저장하지 않은 Secret 초안이 있습니다",
-                          detail: "초안은 암호화해 보존했습니다. Secret 화면에서 초안을 복구하거나 버린 뒤 휴지통을 사용하세요.")
+                          detail: "초안은 암호화해 보존했습니다. Secret 화면에서 초안을 복구하거나 버린 뒤 다시 시도하세요.")
             } else if model.trashItems.isEmpty {
-                StateView(kind: .empty, title: "휴지통이 비어 있습니다", detail: "휴지통으로 옮긴 Secret과 이전 버전이 여기에 표시됩니다.")
+                StateView(kind: .empty, title: "휴지통이 비어 있습니다",
+                          detail: "휴지통으로 옮긴 Secret이 여기에 표시됩니다. Secret 화면에서 항목을 연 뒤 ‘휴지통으로 이동…’을 선택하세요. 복원하면 항목과 이전 버전이 함께 돌아옵니다.")
             } else {
+                Text("복원하면 항목과 이전 버전이 함께 Secret 보관함으로 돌아옵니다. 영구 삭제는 현재 보관함에서 지우며 과거 백업에는 남을 수 있습니다.")
+                    .font(.callout)
+                    .foregroundStyle(mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
                 List(model.trashItems) { item in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        if let group = item.groupName {
-                            Text(group).font(.callout).foregroundStyle(WorkLogTheme.muted)
+                        Text(item.title).font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            .accessibilityAddTraits(.isHeader)
+                        if let group = item.groupName, !group.isEmpty {
+                            Text(group).font(.callout).foregroundStyle(mutedText)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.leading)
                         }
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) { trashActions(item) }
                             VStack(alignment: .leading, spacing: 8) { trashActions(item) }
                         }
-                    }.padding(.vertical, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
                 }
                 // Read lifecycle state in this body, outside the lazy row closure,
                 // so onAppear invalidates the list and updates every row action.
@@ -502,7 +531,8 @@ import WorkLogCore
         }
         .onAppear { isActive = true; model.tick(); prepare() }
         .onChange(of: focusRevision) { _, _ in focusFirstAction() }
-        .onChange(of: model.trashItems.map(\.id)) { _, _ in
+        .onChange(of: model.trashItems.map(\.id)) { _, ids in
+            if let purgeId, !ids.contains(purgeId) { self.purgeId = nil }
             if focusedAction != nil { focusFirstAction() }
         }
         // A departing Secret screen may release .main after prepare() reused it.
@@ -526,18 +556,22 @@ import WorkLogCore
                 if canMutate, let purgeId { model.purge(purgeId) }
                 purgeId = nil
             }
-        } message: { Text("현재 항목과 모든 버전을 삭제합니다. 과거 백업에는 남을 수 있습니다.") }
+        } message: { Text("‘\(purgeTitle)’의 현재 항목과 모든 버전을 삭제합니다. 과거 백업에는 남을 수 있습니다.") }
     }
 
     @ViewBuilder private func trashActions(_ item: SecretMetadata) -> some View {
         Button("복원") { if canMutate { model.restoreTrash(item.id) } }
             .focusable().focused($focusedAction, equals: item.id)
             .worklogKeyboardActivation { if canMutate { model.restoreTrash(item.id) } }
-            .accessibilityLabel(Text("\(item.title) 복원")).worklogHelp("항목과 이전 버전 복원")
+            .accessibilityLabel(Text("\(item.title) 복원"))
+            .accessibilityHint("확인 없이 항목과 이전 버전을 Secret 보관함으로 되돌립니다")
+            .worklogHelp("항목과 이전 버전 복원")
         Button("영구 삭제…", role: .destructive) { purgeId = item.id }
             .focusable()
             .worklogKeyboardActivation { purgeId = item.id }
-            .accessibilityLabel(Text("\(item.title) 영구 삭제")).worklogHelp("현재 보관함에서 영구 삭제")
+            .accessibilityLabel(Text("\(item.title) 영구 삭제"))
+            .accessibilityHint("확인 후 현재 보관함의 항목과 모든 버전을 삭제합니다. 과거 백업에는 남을 수 있습니다")
+            .worklogHelp("현재 보관함에서 영구 삭제")
     }
 
     private var canMutate: Bool { isActive && !model.isLocked && model.canEdit(from: .main) && !model.hasRecoverableDraft }
