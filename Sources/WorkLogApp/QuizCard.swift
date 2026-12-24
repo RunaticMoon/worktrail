@@ -42,8 +42,9 @@ struct QuizCard: View {
             }
             if model.isGenerating {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
                     Text("보충 질문 생성 중…").font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let message = model.message {

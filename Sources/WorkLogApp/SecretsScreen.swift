@@ -23,6 +23,7 @@ import WorkLogCore
     @State private var usesTitlePopover = false
     @FocusState private var queryFocused: Bool
     @FocusState private var titlesFocused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var canUseEditor: Bool {
         !model.isLocked && model.canEdit(from: .main) && !model.hasRecoverableDraft
@@ -30,7 +31,7 @@ import WorkLogCore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ScreenHeader(title: "Secret", purpose: "") {
+            ScreenHeader(title: "Secret", purpose: "기기 인증으로 여는 로컬 Secret 보관함") {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { headerActions }
                     VStack(alignment: .leading, spacing: 8) { headerActions }
@@ -52,12 +53,15 @@ import WorkLogCore
                 Group {
                 if !hasDetail {
                     titleList
-                } else if geometry.size.width < 700 {
+                } else if geometry.size.width < 640 {
                     VStack(alignment: .leading, spacing: 12) {
                         Button("보관함 목록", systemImage: "list.bullet") { showsTitlePicker.toggle() }
                             .focusable().worklogKeyboardActivation { showsTitlePicker.toggle() }
+                            .worklogHelp("Secret 보관함 목록 열기")
                             .popover(isPresented: $showsTitlePicker, arrowEdge: .bottom) {
-                                titleList.padding(12).frame(width: 320, height: 380)
+                                titleList.padding(12)
+                                    .frame(minWidth: 300, idealWidth: 340, maxWidth: 420,
+                                           minHeight: 320, idealHeight: 380, maxHeight: 460)
                             }
                         detail
                     }
@@ -69,7 +73,7 @@ import WorkLogCore
                 }
                 }
                 .onChange(of: geometry.size.width, initial: true) { _, width in
-                    usesTitlePopover = width < 700
+                    usesTitlePopover = width < 640
                 }
             }
         }
@@ -110,7 +114,9 @@ import WorkLogCore
                         .keyboardShortcut(.cancelAction)
                 }
                 SecretTrashList(model: model)
-            }.padding(16).frame(minWidth: 440, idealWidth: 540, minHeight: 360)
+            }.padding(16)
+                .frame(minWidth: 360, idealWidth: 540, maxWidth: 680,
+                       minHeight: 320, idealHeight: 420, maxHeight: 600)
         }
         .alert("선택한 버전을 복원할까요?", isPresented: $confirmsVersion) {
             Button("취소", role: .cancel) {}
@@ -143,8 +149,10 @@ import WorkLogCore
     }
 
     @ViewBuilder private var headerActions: some View {
-        Label(model.isLocked ? "잠김" : "로컬 보관함", systemImage: model.isLocked ? "lock.fill" : "lock.open")
-            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+        StatusBadge(label: model.isLocked ? "잠김" : "잠금 해제됨",
+                    systemImage: model.isLocked ? "lock.fill" : "lock.open", tone: .neutral)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text(model.isLocked ? "Secret 보관함 잠김" : "Secret 보관함 잠금 해제됨"))
         Button("새 Secret", systemImage: "plus") { requestNew() }
             .focusable()
             .worklogKeyboardActivation { requestNew() }
@@ -158,6 +166,7 @@ import WorkLogCore
         if model.isLocked {
             Button("잠금 해제", systemImage: "lock.open") { unlock() }
                 .focusable().worklogKeyboardActivation { unlock() }
+                .worklogHelp("기기 인증으로 Secret 잠금 해제")
                 .disabled(model.isUnlocking)
         } else {
             Button("지금 잠금", systemImage: "lock") { model.lock() }
@@ -196,9 +205,11 @@ import WorkLogCore
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
                                     .tag(item.id)
                                     .accessibilityLabel("\(item.title), \(group.label)")
+                                    .accessibilityHint(model.isLocked ? "선택하면 잠금 해제 안내를 표시합니다" : "선택하면 항목을 엽니다")
                             }
                         } header: {
                             Label("\(group.label) · \(group.items.count)", systemImage: "folder")
+                                .accessibilityLabel(Text("\(group.label), \(group.items.count)개"))
                         }
                     }
                 }
@@ -207,7 +218,10 @@ import WorkLogCore
                 .disabled(model.isUnlocking || model.hasRecoverableDraft || (!model.isLocked && !model.canEdit(from: .main)))
             }
             Text("⌘⌥F 제목 찾기 · ↓ 목록 · Return 열기 · ⌘E 편집 · ⌘L 목록 복귀")
-                .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .font(.caption)
+                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Command Option F 제목 찾기, 아래 화살표 목록, Return 열기, Command E 편집, Command L 목록 복귀")
         }.background(WorkLogKeyHandler(handle: handleKey))
     }
 
@@ -221,7 +235,11 @@ import WorkLogCore
     @ViewBuilder private var detail: some View {
         if model.isLocked {
             VStack(alignment: .leading, spacing: 12) {
-                if let lockedSelection { Text(lockedSelection.title).font(.headline) }
+                if let lockedSelection {
+                    Text(lockedSelection.title).font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 StateView(kind: model.isUnlocking ? .loading : .empty,
                           title: model.isUnlocking ? "잠금 해제 중…" : "값은 잠겨 있습니다",
                           detail: "기기 인증 한 번으로 값 조회·복사·편집을 사용할 수 있습니다.")
@@ -277,34 +295,65 @@ import WorkLogCore
     @ViewBuilder private var versionHistory: some View {
         if !model.revisions.isEmpty {
             Divider()
-            DisclosureGroup("이전 버전 (\(model.revisions.count))") {
+            DisclosureGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(model.revisions, id: \.id) { revision in
-                        Button("버전 \(revision.version) · \(revision.createdAt.formatted(Date.FormatStyle(date: .numeric, time: .shortened, timeZone: calendar.timeZone)))") {
-                            if canUseEditor { model.selectRevision(revision) }
-                        }
-                        .focusable().worklogKeyboardActivation {
-                            if canUseEditor { model.selectRevision(revision) }
-                        }
+                        revisionButton(revision)
                     }
                     if model.selectedRevisionId != nil {
                         SecretValueVisibilityButton(model: model)
                         ForEach(model.revisionRows) { row in
                             HStack(alignment: .top, spacing: 12) {
-                                Text(row.key).fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 8)
+                                Text(row.key)
+                                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 if model.showsValues && canUseEditor {
-                                    Text(row.value).textSelection(.disabled).fixedSize(horizontal: false, vertical: true)
+                                    Text(row.value).textSelection(.disabled)
+                                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 } else { MaskedValueText() }
                             }
+                            .accessibilityElement(children: .combine)
                         }
                         Button("선택한 버전 복원…") { confirmsVersion = true }
                             .focusable().worklogKeyboardActivation { confirmsVersion = true }
                             .worklogHelp("이전 내용을 새 버전으로 복원")
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }.padding(.top, 8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            } label: {
+                Text("이전 버전 (\(model.revisions.count))")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .worklogHelp("저장할 때마다 남는 이전 버전 목록")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func revisionButton(_ revision: SecretRevisionInfo) -> some View {
+        let date = revisionDateLabel(revision.createdAt)
+        return Button {
+            if canUseEditor { model.selectRevision(revision) }
+        } label: {
+            Text("버전 \(revision.version) · \(date)")
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .focusable().worklogKeyboardActivation {
+            if canUseEditor { model.selectRevision(revision) }
+        }
+        .accessibilityLabel(Text("버전 \(revision.version), \(date)"))
+        .worklogHelp("이전 버전 내용 미리보기")
+    }
+
+    private func revisionDateLabel(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .numeric, time: .shortened,
+                                         locale: Locale(identifier: "ko_KR"),
+                                         calendar: calendar.calendar,
+                                         timeZone: calendar.timeZone))
     }
 
     private var canOwnEditor: Bool { isActive && !model.isLocked && model.canEdit(from: .main) }
@@ -436,16 +485,13 @@ import WorkLogCore
                 List(model.trashItems) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(item.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        if let group = item.groupName { Text(group).foregroundStyle(WorkLogTheme.muted) }
-                        HStack {
-                            Button("복원") { if canMutate { model.restoreTrash(item.id) } }
-                                .focusable().focused($focusedAction, equals: item.id)
-                                .worklogKeyboardActivation { if canMutate { model.restoreTrash(item.id) } }
-                                .accessibilityLabel(Text("\(item.title) 복원")).worklogHelp("항목과 이전 버전 복원")
-                            Button("영구 삭제…", role: .destructive) { purgeId = item.id }
-                                .focusable()
-                                .worklogKeyboardActivation { purgeId = item.id }
-                                .accessibilityLabel(Text("\(item.title) 영구 삭제")).worklogHelp("현재 보관함에서 영구 삭제")
+                        if let group = item.groupName {
+                            Text(group).font(.callout).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { trashActions(item) }
+                            VStack(alignment: .leading, spacing: 8) { trashActions(item) }
                         }
                     }.padding(.vertical, 4)
                 }
@@ -481,6 +527,17 @@ import WorkLogCore
                 purgeId = nil
             }
         } message: { Text("현재 항목과 모든 버전을 삭제합니다. 과거 백업에는 남을 수 있습니다.") }
+    }
+
+    @ViewBuilder private func trashActions(_ item: SecretMetadata) -> some View {
+        Button("복원") { if canMutate { model.restoreTrash(item.id) } }
+            .focusable().focused($focusedAction, equals: item.id)
+            .worklogKeyboardActivation { if canMutate { model.restoreTrash(item.id) } }
+            .accessibilityLabel(Text("\(item.title) 복원")).worklogHelp("항목과 이전 버전 복원")
+        Button("영구 삭제…", role: .destructive) { purgeId = item.id }
+            .focusable()
+            .worklogKeyboardActivation { purgeId = item.id }
+            .accessibilityLabel(Text("\(item.title) 영구 삭제")).worklogHelp("현재 보관함에서 영구 삭제")
     }
 
     private var canMutate: Bool { isActive && !model.isLocked && model.canEdit(from: .main) && !model.hasRecoverableDraft }

@@ -23,7 +23,10 @@ struct ReportDiffView: View {
                 }
             }
             Text("+ 추가 · − 삭제 · = 유지").font(.callout).foregroundStyle(WorkLogTheme.muted)
-            if pendingDiff.isEmpty { Text("비교할 본문이 없습니다.").foregroundStyle(WorkLogTheme.muted) }
+            if pendingDiff.isEmpty {
+                Text("비교할 본문이 없습니다.").foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             else if !pendingDiff.contains(where: { $0.kind != .same }) {
                 Label("본문 변경 없음", systemImage: "equal.circle")
             }

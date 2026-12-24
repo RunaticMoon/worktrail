@@ -101,9 +101,31 @@ extension View {
     }
 }
 
+/// Warning copy for the capture flow: the icon honors increased contrast while
+/// plain text carries the meaning without relying on color alone.
+@MainActor private struct CaptureWarningLabel: View {
+    let message: String
+    var tone: StatusTone = .warning
+    var font: Font = .callout
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Label {
+            Text(message).foregroundStyle(WorkLogTheme.text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : tone.color)
+                .accessibilityHidden(true)
+        }
+        .font(font)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 @Observable @MainActor private final class CaptureSaveState {
     var isSaving = false
     var failedDraft: CaptureModel?
+    var recoveryBlocked = false
 }
 
 @MainActor final class CapturePanelController: NSObject, NSWindowDelegate {
@@ -194,6 +216,7 @@ extension View {
         saveRequest += 1
         saveState.isSaving = false
         saveState.failedDraft = nil
+        saveState.recoveryBlocked = false
         dismiss(restorePreviousApp: false)
         panel.isSaving = nil
         panel.onSelectTab = nil
@@ -213,6 +236,14 @@ extension View {
               (panel.firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
               !saveState.isSaving, !draft.isSubmitting,
               confirmCompletion || draft.pendingCompletion == nil else { return }
+        // A restored draft must be acknowledged with "이어 쓰기" before it can be
+        // submitted. Tell the user that directly instead of showing a retry failure.
+        if session.recoveredKinds.contains(session.tab) {
+            saveState.recoveryBlocked = true
+            saveState.failedDraft = nil
+            return
+        }
+        saveState.recoveryBlocked = false
         saveState.isSaving = true
         saveState.failedDraft = nil
         saveRequest += 1
@@ -237,6 +268,7 @@ extension View {
     }
 
     private func finishSave() {
+        saveState.recoveryBlocked = false
         onSaved?()
         session?.markSessionCompleted()
         dismiss()
@@ -533,33 +565,34 @@ extension View {
             VStack(alignment: .leading, spacing: 10) {
                 if let draft = session.activeDraft {
                     if session.recoveredKinds.contains(session.tab) {
-                        HStack {
-                            Text("이전 실행에서 작성하던 초안을 복구했습니다.")
-                            Button("이어 쓰기") { session.continueRecoveredDraft() }
-                            Button("폐기…") { requestNewDraft() }
-                        }
+                        recoveredBanner
                     }
                     if let warning = draft.missingReferenceMessage {
-                        Text(warning).foregroundStyle(.orange)
-                        Button("사용할 수 없는 프로젝트·태그 선택 해제") { draft.removeUnavailableClassifications() }
+                        missingReferenceNotice(warning, draft: draft)
                     }
                     if let status = session.checkpointMessage {
-                        HStack {
-                            Text(status).font(.caption).foregroundStyle(.secondary)
-                            if session.checkpointFailed { Button("초안 저장 재시도") { session.flushCheckpoints() } }
+                        if session.checkpointFailed {
+                            VStack(alignment: .leading, spacing: 8) {
+                                CaptureWarningLabel(message: status, font: .caption)
+                                Button("초안 저장 재시도") { session.flushCheckpoints() }
+                                    .controlSize(.small)
+                                    .worklogHelp("일반 초안 보관 다시 시도")
+                            }
+                        } else {
+                            Text(status).font(.caption).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    HStack(spacing: 12) {
-                        workDate(draft: draft)
-                        Spacer(minLength: 0)
-                        Button(action: requestNewDraft) {
-                            Label("새로 작성", systemImage: "square.and.pencil")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            workDate(draft: draft)
+                            Spacer(minLength: 0)
+                            newDraftButton
                         }
-                        .font(.caption)
-                        .fixedSize()
-                        .captureFocus("newDraft", order: 110, action: requestNewDraft)
-                        .disabled(draft.isSubmitting || draft.pendingCompletion != nil)
-                        .worklogHelp("현재 초안을 비우고 오늘 날짜로 새로 작성")
+                        VStack(alignment: .leading, spacing: 8) {
+                            workDate(draft: draft)
+                            newDraftButton
+                        }
                     }
                 }
                 Group {
@@ -599,6 +632,7 @@ extension View {
         .environment(navigation)
         .background(CaptureFocusAnchor(tab: session.tab, navigation: navigation,
             onDate: dateHandler, onStatus: statusHandler, onBackToActions: backHandler))
+        .onChange(of: session.tab) { _, _ in saveState.recoveryBlocked = false }
         .alert("초안을 버리고 새로 작성할까요?", isPresented: $confirmsNewDraft) {
             Button("계속 작성", role: .cancel) { draftToReplace = nil }
             Button("버리고 새로 작성", role: .destructive) {
@@ -608,6 +642,98 @@ extension View {
         } message: {
             Text("현재 \(draftToReplace?.kind.label ?? "") 초안의 입력 내용과 연결 정보를 버리고 오늘 날짜의 빈 초안으로 시작합니다. 버린 초안은 복구할 수 없습니다.")
         }
+    }
+
+    private var recoveredBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CaptureWarningLabel(message: "이전 실행에서 작성하던 초안을 복구했습니다.")
+            if saveState.recoveryBlocked {
+                CaptureWarningLabel(message: "복구한 초안은 ‘이어 쓰기’를 선택한 뒤 저장할 수 있습니다.", font: .caption)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { recoveryButtons }
+                VStack(alignment: .leading, spacing: 8) { recoveryButtons }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkLogTheme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(WorkLogTheme.outlineColor(for: contrast),
+                              lineWidth: WorkLogTheme.outlineWidth(for: contrast))
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var recoveryButtons: some View {
+        Button("이어 쓰기", action: continueRecoveredDraft)
+            .buttonStyle(.borderedProminent)
+            .captureFocus("continueRecovery", order: 120, action: continueRecoveredDraft)
+            .worklogHelp("복구한 초안을 이어서 편집")
+            .accessibilityLabel("복구한 초안 이어 쓰기")
+        Button("폐기…", action: requestNewDraft)
+            .captureFocus("discardRecovery", order: 121, action: requestNewDraft)
+            .worklogHelp("복구한 초안을 버리고 새로 작성")
+    }
+
+    private func continueRecoveredDraft() {
+        session.continueRecoveredDraft()
+        saveState.recoveryBlocked = false
+        DispatchQueue.main.async { navigation.focus("body") }
+    }
+
+    private func missingReferenceNotice(_ warning: String, draft: CaptureModel) -> some View {
+        let hasUnavailableClassification = draft.selectedProjectIds.contains { id in
+            !draft.projects.contains { $0.id == id }
+        } || draft.selectedTagIds.contains { id in
+            !draft.tags.contains { $0.id == id }
+        }
+        let hasMissingTask: Bool = {
+            if case .existing(let id) = draft.taskSelection, !draft.tasks.contains(where: { $0.id == id }) { return true }
+            return draft.targetTaskId.map { id in !draft.tasks.contains { $0.id == id } } ?? false
+        }()
+        return VStack(alignment: .leading, spacing: 8) {
+            CaptureWarningLabel(message: warning)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { missingReferenceButtons(hasUnavailable: hasUnavailableClassification, hasMissingTask: hasMissingTask, draft: draft) }
+                VStack(alignment: .leading, spacing: 8) { missingReferenceButtons(hasUnavailable: hasUnavailableClassification, hasMissingTask: hasMissingTask, draft: draft) }
+            }
+        }
+    }
+
+    @ViewBuilder private func missingReferenceButtons(hasUnavailable: Bool, hasMissingTask: Bool, draft: CaptureModel) -> some View {
+        if hasUnavailable {
+            let clear = { draft.removeUnavailableClassifications() }
+            Button("사용할 수 없는 프로젝트·태그 선택 해제", action: clear)
+                .controlSize(.small)
+                .captureFocus("clearUnavailable", order: 130, action: clear)
+                .worklogHelp("삭제된 프로젝트와 태그 연결을 해제합니다. 본문과 다른 선택은 유지됩니다.")
+        }
+        if hasMissingTask {
+            let clear = {
+                if case .existing = draft.taskSelection { draft.taskSelection = .newTask }
+                if draft.targetTaskId != nil { draft.targetTaskId = nil }
+            }
+            Button("업무 선택 해제", action: clear)
+                .controlSize(.small)
+                .captureFocus("clearMissingTask", order: 131, action: clear)
+                .accessibilityLabel("삭제된 업무 선택 해제")
+                .worklogHelp("삭제된 업무 선택을 해제합니다. 본문은 유지됩니다.")
+        }
+    }
+
+    private var newDraftButton: some View {
+        Button(action: requestNewDraft) {
+            Label("새로 작성", systemImage: "square.and.pencil")
+        }
+        .font(.caption)
+        .fixedSize()
+        .captureFocus("newDraft", order: 110, action: requestNewDraft)
+        .disabled(saveState.isSaving || session.activeDraft?.isSubmitting == true
+                  || session.activeDraft?.pendingCompletion != nil)
+        .worklogHelp("현재 초안을 비우고 오늘 날짜로 새로 작성")
     }
 
     private func requestNewDraft() {
@@ -628,6 +754,7 @@ extension View {
         // Clear the date snapshot before closing its popover so it cannot restore the old date.
         dateBeforeEditing = nil
         dateExpanded = false
+        saveState.recoveryBlocked = false
         if saveState.failedDraft === draft { saveState.failedDraft = nil }
         navigation.isPopoverPresented = false
         navigation.keepTabFocus = false
@@ -759,12 +886,15 @@ extension View {
         VStack(alignment: .leading, spacing: 8) {
             if saveState.failedDraft === draft {
                 ScrollView {
-                    Text("저장하지 못했습니다 · 입력은 그대로 있습니다")
-                        .font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Button("다시 저장", action: onSave)
-                        .captureFocus("retrySave", order: 810, action: onSave)
-                    if let error = draft.errorMessage {
-                        Text(error).font(.caption).foregroundStyle(WorkLogTheme.muted)
+                    VStack(alignment: .leading, spacing: 6) {
+                        CaptureWarningLabel(message: "저장하지 못했습니다 · 입력은 그대로 있습니다")
+                        Button("다시 저장", action: onSave)
+                            .captureFocus("retrySave", order: 810, action: onSave)
+                            .worklogHelp("같은 내용으로 다시 저장", keys: "⌘Return")
+                        if let error = draft.errorMessage {
+                            Text(error).font(.caption).foregroundStyle(WorkLogTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .frame(maxHeight: 130)
@@ -772,6 +902,7 @@ extension View {
             } else if let error = draft.errorMessage {
                 Text(error).font(.callout).foregroundStyle(WorkLogTheme.text)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("저장 안내: \(error)")
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -904,8 +1035,11 @@ extension View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(selectedTaskTitle).font(.body.weight(.semibold))
                             .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(selectedTaskTitle)
                         Button("업무 변경", action: changeTask)
                             .controlSize(.small).disabled(isLocked)
+                            .fixedSize()
                             .captureFocus("changeTask", order: 200, action: changeTask)
                             .worklogHelp("업무 검색으로 이동", keys: "⌘L")
                     }
@@ -985,7 +1119,7 @@ extension View {
         VStack(alignment: .leading, spacing: 6) {
             CaptureTaskSearchField(text: $model.taskQuery, isDisabled: isLocked,
                 onMove: { moveTask($0, focusRow: false) }, onSelect: { chooseTask(highlighted, advance: true) })
-                .frame(height: 28).id("search")
+                .frame(minHeight: 28).id("search")
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -996,7 +1130,9 @@ extension View {
                         }
                     }
                 }
-                .frame(height: min(CGFloat(keys.count) * 36, 132))
+                // Rows allow two lines of wrap; size the viewport for wrapped rows
+                // instead of the single-line height so long Korean titles are not clipped.
+                .frame(height: min(max(CGFloat(keys.count) * 52, 52), 156))
                 .onChange(of: highlighted) { _, key in proxy.scrollTo(key) }
             }
         }
@@ -1021,7 +1157,6 @@ extension View {
         .buttonStyle(.plain)
         .captureFocus(key, order: 300 + (keys.firstIndex(of: key) ?? 0),
                       action: { chooseTask(key, advance: true) })
-        .worklogHelp("선택하고 바로 내용 입력", keys: "Return / →")
         .accessibilityLabel(status.map { "\(title), \($0)" } ?? title)
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return], phases: [.down, .repeat]) { press in
             guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
@@ -1037,7 +1172,8 @@ extension View {
             return .handled
         }
         .accessibilityValue(highlighted == key ? "선택됨" : "")
-        .worklogHelp("선택하고 바로 내용 입력", keys: "↑↓ 선택 · Return 입력")
+        .accessibilityHint("선택하고 바로 내용 입력")
+        .worklogHelp("\(title) · 선택하고 바로 내용 입력", keys: "↑↓ 선택 · Return 입력")
         .id(key)
     }
 
@@ -1045,6 +1181,7 @@ extension View {
         let targets = model.availableStatusTargets()
         if targets.isEmpty {
             Text("현재 상태에서 변경할 수 있는 상태가 없습니다.").font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             Picker("변경할 전체 상태", selection: $model.statusTarget) {
                 Text("상태 선택").tag(Optional<TaskStatus>.none)
@@ -1062,19 +1199,27 @@ extension View {
         if let check = model.pendingCompletion {
             VStack(alignment: .leading, spacing: 8) {
                 Text("남은 항목이 있어요. 그래도 완료할까요?").font(.body.weight(.semibold))
-                ForEach(check.remainingChecklist) { Label($0.text, systemImage: "square").font(.callout) }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(check.remainingChecklist) {
+                    Label($0.text, systemImage: "square").font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(check.unfinishedProjects.indices, id: \.self) { index in
                     let project = check.unfinishedProjects[index]
                     Text("\(model.projects.first { $0.id == project.projectId }?.name ?? "프로젝트") · \(project.status.koreanLabel)")
                         .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
                     Button("취소") { model.cancelCompletion() }
                         .captureFocus("cancelCompletion", order: 500, action: { model.cancelCompletion() })
                         .accessibilityLabel("완료 확인 취소")
+                        .worklogHelp("완료하지 않고 돌아가기", keys: "Esc")
                     Button("그래도 완료", action: onConfirmCompletion)
                         .captureFocus("confirmCompletion", order: 501, action: onConfirmCompletion)
                         .buttonStyle(.borderedProminent).disabled(model.isSubmitting)
+                        .worklogHelp("남은 항목을 확인하고 완료 저장")
                 }
             }
         }
@@ -1261,8 +1406,11 @@ extension View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("연결한 프로젝트와 태그").font(.headline)
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
                 Button("완료") { tokensExpanded = false }
+                    .worklogHelp("프로젝트와 태그 연결 관리 닫기")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1271,7 +1419,9 @@ extension View {
                             linkedTokenBadge("@\(model.projects.first { $0.id == id }?.name ?? "프로젝트")")
                             Spacer(minLength: 4)
                             Button("연결 해제") { model.removeProject(id) }.controlSize(.small)
+                                .fixedSize()
                                 .accessibilityLabel("프로젝트 \(model.projects.first { $0.id == id }?.name ?? "") 연결 해제")
+                                .worklogHelp("프로젝트 연결 해제")
                         }
                     }
                     if !isActivity {
@@ -1280,13 +1430,15 @@ extension View {
                                 linkedTokenBadge("#\(model.tags.first { $0.id == id }?.name ?? "태그")")
                                 Spacer(minLength: 4)
                                 Button("연결 해제") { model.removeTag(id) }.controlSize(.small)
+                                    .fixedSize()
                                     .accessibilityLabel("태그 \(model.tags.first { $0.id == id }?.name ?? "") 연결 해제")
+                                    .worklogHelp("태그 연결 해제")
                             }
                         }
                     }
                 }.font(.callout)
             }.frame(maxHeight: 240)
-        }.padding(16).frame(width: 400)
+        }.padding(16).frame(minWidth: 300, idealWidth: 400, maxWidth: 480)
     }
 
     private var relatedPickerButton: some View {
@@ -1296,15 +1448,19 @@ extension View {
         }
         .buttonStyle(.bordered).controlSize(.small)
         .captureFocus("related", order: 600, action: { relatedExpanded = true })
+        .worklogHelp("관련 기록 검색 및 연결")
+        .accessibilityValue(model.relatedRecords.isEmpty ? "연결 없음" : "\(model.relatedRecords.count)개 연결됨")
         .popover(isPresented: $relatedExpanded) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("관련 기록").font(.headline)
-                    Spacer()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
                     Button("완료") { relatedExpanded = false }
+                        .worklogHelp("관련 기록 선택 닫기")
                 }
                 ScrollView { CaptureRelatedRecords(model: model, excluding: excluding) }.frame(maxHeight: 300)
-            }.padding(16).frame(width: 420)
+            }.padding(16).frame(minWidth: 320, idealWidth: 420, maxWidth: 560)
         }
         .onChange(of: relatedExpanded) { _, expanded in
             navigation.isPopoverPresented = expanded
@@ -1403,6 +1559,7 @@ extension View {
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
                 .accessibilityLabel("관련 기록 검색")
+                .worklogHelp("관련 기록 검색")
                 .id("relatedSearch")
                 .onAppear {
                     navigation.register("relatedSearch", order: 610) { searchFocused = true }
@@ -1420,13 +1577,14 @@ extension View {
                     return .handled
                 }
             if failed {
-                Text("관련 기록을 불러오지 못했습니다. 입력은 보존됩니다.")
-                    .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                CaptureWarningLabel(message: "관련 기록을 불러오지 못했습니다. 입력은 보존됩니다.", font: .caption)
                 Button("다시 시도", action: reload)
                     .captureFocus("relatedRetry", order: 611, action: reload)
+                    .worklogHelp("관련 기록 다시 불러오기")
             } else if rows.isEmpty {
                 Text("일치하는 기록이 없습니다. 검색어를 바꿔보세요.")
                     .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(rows, id: \.reference) { candidate in
                 let selected = model.relatedRecords.contains { $0.reference == candidate.reference }
@@ -1449,6 +1607,7 @@ extension View {
                 .buttonStyle(.plain)
                 .captureFocus(key(candidate.reference), order: 620 + (rows.firstIndex(of: candidate) ?? 0),
                               action: { toggle(candidate) })
+                .accessibilityLabel(Text(([candidate.title, candidate.subtitle].compactMap { $0 }).joined(separator: ", ")))
                 .accessibilityValue(selected ? "선택됨" : "선택 안 됨")
                 .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                     guard canHandle(press) else { return .ignored }
@@ -1463,6 +1622,8 @@ extension View {
             }
             Text("↑↓ 이동 · Space / Return 연결·해제")
                 .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("위아래로 이동, Space 또는 Return으로 관련 기록 연결·해제")
         }
     }
     private func canHandle(_ press: KeyPress) -> Bool {
@@ -1504,22 +1665,26 @@ extension View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("업무일").font(.headline)
+                .accessibilityAddTraits(.isHeader)
             CaptureDateTextField(text: $dateText, model: model, calendar: calendar,
                 onConfirm: confirm, onCancel: onCancel,
                 onInvalid: { invalidDate = true })
-                .frame(width: 220, height: 28)
+                .frame(minWidth: 180, idealWidth: 220, maxWidth: 260, minHeight: 28)
             if invalidDate {
-                Text("날짜를 YYYY-MM-DD 형식으로 입력하세요.")
-                    .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                CaptureWarningLabel(message: "날짜를 YYYY-MM-DD 형식으로 입력하세요.", font: .caption)
             }
             WorkDatePicker(title: "달력", value: Binding(
                 get: { WorkDate(dateText) ?? model.workDate },
                 set: { dateText = $0.iso }), calendar: calendar)
             Text("↑↓ 하루 이동 · T 오늘 · Return 확정 · Esc 취소")
                 .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("위아래 화살표 하루 이동, T 오늘, Return 확정, Escape 취소")
             HStack {
                 Button("취소", action: onCancel)
+                    .worklogHelp("날짜 변경 취소", keys: "Esc")
                 Button("완료", action: confirm)
+                    .worklogHelp("업무일 확정", keys: "Return")
             }
         }
         .onChange(of: dateText) { _, _ in invalidDate = false }

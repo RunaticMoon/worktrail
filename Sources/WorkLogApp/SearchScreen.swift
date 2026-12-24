@@ -39,6 +39,7 @@ import WorkLogCore
     @State private var aiExpanded = false
     @State private var sourceOpenedFromQuery = false
     @State private var showsScopeShortcuts = false
+    @State private var usesHorizontalFilterBar = true
 
     // Secret-only input and selection never enter the controller-owned surface or SearchModel.
     private var query: String {
@@ -265,6 +266,17 @@ import WorkLogCore
         }
         .font(.caption).foregroundStyle(WorkLogTheme.muted)
         .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(keyboardHintsVoiceOver))
+    }
+
+    private var keyboardHintsVoiceOver: String {
+        let modifier = isPanel ? "Command" : "Control"
+        let scope = "\(modifier) 1부터 5 검색 범위. Control Tab 다음 범위, Control Shift Tab 이전 범위. Command F 검색어."
+        if showsSecretKeys {
+            return scope + " 위아래로 key 선택, Return 값 복사, Escape 또는 Command 왼쪽 화살표로 검색 결과로 돌아가기, Command E Secret 화면."
+        }
+        return scope + " 위아래로 결과 선택, Tab 결과로 이동, Shift Tab 검색어로 이동, Return 원문, Command E 메모와 업무 편집, Command Option F 필터."
     }
 
     private var unifiedResults: some View {
@@ -656,13 +668,23 @@ import WorkLogCore
     private func secretTitleRow(_ item: SecretMetadata, model secrets: SecretsModel) -> some View {
         let key = SearchResultSelection.secret(item.id)
         let selected = selectedResult == key
+        let group = item.groupName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return Button { requestSecret(item.id) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "lock.fill").accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).font(.body)
-                    if let group = item.groupName, !group.isEmpty { Text(group).font(.caption) }
-                    if secrets.isLocked { Text("잠김 · Return으로 잠금 해제").font(.caption) }
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !group.isEmpty {
+                        Text(group).font(.caption)
+                            .foregroundStyle(WorkLogTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if secrets.isLocked {
+                        Text("잠김 · Return으로 잠금 해제").font(.caption)
+                            .foregroundStyle(WorkLogTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -671,14 +693,24 @@ import WorkLogCore
             .background(selected ? WorkLogTheme.accentSoft : .clear)
             .overlay(alignment: .bottom) { Rectangle().fill(WorkLogTheme.border).frame(height: 1) }
             .overlay(alignment: .leading) {
-                if selected { Rectangle().fill(WorkLogTheme.accent).frame(width: 3) }
+                if selected {
+                    Rectangle()
+                        .fill(contrast == .increased ? WorkLogTheme.text : WorkLogTheme.accent)
+                        .frame(width: 3)
+                }
+            }
+            .overlay {
+                if selected && contrast == .increased {
+                    Rectangle().strokeBorder(WorkLogTheme.text, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).focusable().focused($focusedResult, equals: key)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(Text(["Secret", item.title, item.groupName].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text((["Secret", item.title] + (group.isEmpty ? [] : [group])).joined(separator: ", ")))
         .accessibilityValue(selected ? "선택됨" : "")
         .accessibilityHint(secrets.isLocked ? "Return으로 잠금 해제 후 key 목록 열기" : "Return으로 key 목록 열기")
         .worklogHelp("Secret key 목록 열기", keys: "Return")
@@ -690,6 +722,7 @@ import WorkLogCore
             Image(systemName: "magnifyingglass")
                 .font(.title3)
                 .foregroundStyle(focused ? WorkLogTheme.accent : WorkLogTheme.muted)
+                .accessibilityHidden(true)
             SearchQueryField(text: Binding(get: { query }, set: { query = $0 }), isFocused: $focused, allowsAIQuestion: surface.scope != .secret)
                 .frame(minHeight: 22)
                 .accessibilityLabel(queryLabel)
@@ -704,6 +737,8 @@ import WorkLogCore
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(WorkLogTheme.muted)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("검색어 지우기")
@@ -733,43 +768,83 @@ import WorkLogCore
     }
 
     private var filterControls: some View {
-        HStack(spacing: 12) {
-            Text("\(resultIDs.count)건 표시" + (surface.scope != .secret && surface.hasMore ? " · 더 있음" : " · 전체")).font(.callout).foregroundStyle(WorkLogTheme.muted)
-            if surface.scope != .secret {
+        Group {
+            if usesHorizontalFilterBar {
+                HStack(spacing: 12) {
+                    filterSummaryItems
+                    Spacer(minLength: 0)
+                    filterActionItems
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) { filterSummaryItems }
+                    if hasFilterActions {
+                        HStack(spacing: 12) { filterActionItems }
+                    }
+                }
+            }
+        }
+        .controlSize(.small)
+        .buttonStyle(.borderless)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 560 } action: { usesHorizontalFilterBar = $0 }
+    }
+
+    private var hasFilterActions: Bool {
+        (surface.scope != .secret && selectedRecordHit != nil)
+            || (surface.scope != .secret && !secretSelected && model.isAIAvailable)
+    }
+
+    private var resultCountSuffix: String {
+        surface.scope != .secret && surface.hasMore ? " · 더 있음" : " · 전체"
+    }
+
+    @ViewBuilder private var filterSummaryItems: some View {
+        Text("\(resultIDs.count, format: .number)건 표시\(resultCountSuffix)")
+            .font(.callout).foregroundStyle(WorkLogTheme.muted)
+            .monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+        if surface.scope != .secret {
             if surface.hasMore {
                 Button("더 보기") {
                     surface.loadedLimit += 50
                     updateSearch()
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
+                .fixedSize()
                 .worklogHelp("다음 50건 불러오기 · 선택과 미리보기 유지", keys: "⇧⌘M")
             }
             Button { filtersExpanded.toggle() } label: {
                 Label(activeFilterCount == 0 ? "필터" : "필터 \(activeFilterCount)",
                       systemImage: "line.3.horizontal.decrease")
             }
+            .fixedSize()
             .popover(isPresented: $filtersExpanded, arrowEdge: .bottom) { filterPopover }
             .accessibilityValue("\(activeFilterCount)개 적용 중")
             .worklogHelp("유형 · 프로젝트 · 태그 · 기간 필터", keys: "⌘⌥F")
             if activeFilterCount > 0 {
-                Button("초기화", action: resetFilters).font(.caption)
-            }
-            }
-            Spacer(minLength: 0)
-            if surface.scope != .secret, selectedRecordHit != nil {
-                Button(action: togglePreview) {
-                    Label(surface.previewVisible ? "미리보기 닫기" : "미리보기", systemImage: "doc.text.viewfinder")
-                }
-                .worklogHelp("미리보기", keys: "⌥Space · 결과 행 Space")
-            }
-            if surface.scope != .secret, !secretSelected, model.isAIAvailable {
-                Button(action: askAI) { Label("AI 질문", systemImage: "sparkles") }
-                    .disabled(!model.canAskAI)
-                    .worklogHelp(surface.scope == .reports || surface.tagFilterIds.isEmpty ? "입력한 질문에 기록을 근거로 답변" : "AI 질문은 태그 필터를 해제한 뒤 실행", keys: "⌘Return")
+                Button("초기화", action: resetFilters)
+                    .font(.caption)
+                    .fixedSize()
+                    .worklogHelp("적용 중인 검색 필터와 기간 초기화")
             }
         }
-        .controlSize(.small)
-        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private var filterActionItems: some View {
+        if surface.scope != .secret, selectedRecordHit != nil {
+            Button(action: togglePreview) {
+                Label(surface.previewVisible ? "미리보기 닫기" : "미리보기", systemImage: "doc.text.viewfinder")
+            }
+            .fixedSize()
+            .worklogHelp("미리보기", keys: "⌥Space · 결과 행 Space")
+        }
+        if surface.scope != .secret, !secretSelected, model.isAIAvailable {
+            Button(action: askAI) { Label("AI 질문", systemImage: "sparkles") }
+                .disabled(!model.canAskAI)
+                .fixedSize()
+                .worklogHelp(surface.scope == .reports || surface.tagFilterIds.isEmpty ? "입력한 질문에 기록을 근거로 답변" : "AI 질문은 태그 필터를 해제한 뒤 실행", keys: "⌘Return")
+        }
     }
 
     private var filterPopover: some View {
@@ -777,7 +852,9 @@ import WorkLogCore
             HStack {
                 Text("검색 필터").font(.headline)
                 Spacer()
-                Button("완료") { filtersExpanded = false }.keyboardShortcut(.cancelAction)
+                Button("완료") { filtersExpanded = false }
+                    .keyboardShortcut(.cancelAction)
+                    .worklogHelp("검색 필터 닫기", keys: "Esc")
             }
             if surface.scope == .all || surface.scope == .records {
                 Picker("유형", selection: Binding(get: { surface.typeFilter?.rawValue ?? "all" }, set: {
@@ -818,10 +895,13 @@ import WorkLogCore
             if surface.scope != .reports, !surface.tagFilterIds.isEmpty {
                 Text("태그 필터는 로컬 원문 검색에 적용됩니다.").font(.caption).foregroundStyle(WorkLogTheme.muted)
             }
-            if activeFilterCount > 0 { Button("필터 초기화", action: resetFilters) }
+            if activeFilterCount > 0 {
+                Button("필터 초기화", action: resetFilters)
+                    .worklogHelp("적용 중인 검색 필터와 기간 초기화")
+            }
         }
         .controlSize(.small)
-        .padding(16).frame(width: 360)
+        .padding(16).frame(minWidth: 300, idealWidth: 360, maxWidth: 460)
     }
 
     @ViewBuilder private func dateFilters(start: WorkDate, end: WorkDate) -> some View {
@@ -878,6 +958,7 @@ import WorkLogCore
                     Text(highlightedSnippet(hit.snippet)).font(.body).lineLimit(3)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(hit.snippet)
                     hitMetadata(hit).foregroundStyle(WorkLogTheme.muted)
                 }
                 Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
@@ -891,7 +972,17 @@ import WorkLogCore
                 Rectangle().fill(WorkLogTheme.border).frame(height: 1)
             }
             .overlay(alignment: .leading) {
-                if selected { Rectangle().fill(WorkLogTheme.accent).frame(width: 3) }
+                if selected {
+                    Rectangle()
+                        .fill(contrast == .increased ? WorkLogTheme.text : WorkLogTheme.accent)
+                        .frame(width: 3)
+                }
+            }
+            .overlay {
+                if selected && contrast == .increased {
+                    Rectangle().strokeBorder(WorkLogTheme.text, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -921,6 +1012,7 @@ import WorkLogCore
                 Text(hit.projectNames.prefix(2).joined(separator: ", ")
                     + (hit.projectNames.count > 2 ? " 외 \(hit.projectNames.count - 2)개" : ""))
                     .fixedSize(horizontal: false, vertical: true)
+                    .help(hit.projectNames.joined(separator: ", "))
             }
         }.font(.caption)
     }
@@ -946,8 +1038,11 @@ import WorkLogCore
     private func answerView(_ answer: GroundedAnswer) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkles").foregroundStyle(WorkLogTheme.accent)
+                Image(systemName: "sparkles")
+                    .foregroundStyle(WorkLogTheme.accent)
+                    .accessibilityHidden(true)
                 Text("기록 기반 답변").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
             }
             Text(answer.question).font(.callout).foregroundStyle(WorkLogTheme.muted)
             ForEach(Array(answer.paragraphs.enumerated()), id: \.offset) { _, paragraph in
@@ -1025,7 +1120,7 @@ import WorkLogCore
         TaskDetailScreen(model: detail, onClose: closeSource, meetingRepository: environment.repo,
             onOpenMeeting: { hit in closeSource(); onOpenMeeting?(hit) })
             .buttonStyle(.bordered)
-            .frame(minWidth: 560, minHeight: 480)
+            .frame(minWidth: 420, idealWidth: 560, maxWidth: 760, minHeight: 360, idealHeight: 480, maxHeight: 760)
     }
 
     private var readOnlySourceSheet: SourceRecordSheet {
@@ -1282,7 +1377,7 @@ import WorkLogCore
             }
         }
         .padding(WorkLogTheme.contentInset)
-        .frame(minWidth: 540, minHeight: 400)
+        .frame(minWidth: 420, idealWidth: 540, maxWidth: 680, minHeight: 360, idealHeight: 480, maxHeight: 720)
         .background(WorkLogTheme.canvas)
     }
 
@@ -1296,6 +1391,7 @@ import WorkLogCore
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("저장된 원문").font(.title3).fontWeight(.semibold)
+                    .accessibilityAddTraits(.isHeader)
                 Text("\(sourceTitle) · \(dateLabel)")
                     .font(.caption).foregroundStyle(WorkLogTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)

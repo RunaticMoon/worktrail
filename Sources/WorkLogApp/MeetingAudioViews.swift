@@ -4,8 +4,30 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WorkLogCore
 
+/// Warning/error text for the meeting flow: the icon honors increased contrast
+/// while the text always carries the meaning without relying on color alone.
+struct MeetingWarningLabel: View {
+    let message: String
+    var tone: StatusTone = .warning
+    var font: Font = .caption
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Label {
+            Text(message).foregroundStyle(WorkLogTheme.text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : tone.color)
+                .accessibilityHidden(true)
+        }
+        .font(font)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct MeetingAudioControlsView: View {
     @Bindable var model: MeetingsModel
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var showingSettings = false
     @State private var showingModels = false
     var body: some View {
@@ -44,6 +66,7 @@ struct MeetingAudioControlsView: View {
                 if model.audio.isSavePending {
                     Button("저장 재시도") { _ = model.audio.retrySaving(); model.refreshAudio() }
                         .disabled(model.audio.isCapturing)
+                        .worklogHelp("저장하지 못한 녹음 원본을 다시 저장합니다.")
                 }
                 if model.audio.isFinalizing {
                     ViewThatFits(in: .horizontal) {
@@ -74,6 +97,7 @@ struct MeetingAudioControlsView: View {
                     HStack(spacing: 6) {
                         Text("녹음 설정")
                         Text(settingsSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help(settingsSummary)
                     }
                 }
                 DisclosureGroup(isExpanded: $showingModels) {
@@ -82,6 +106,7 @@ struct MeetingAudioControlsView: View {
                     HStack(spacing: 6) {
                         Text("로컬 모델 준비")
                         Text("정밀 전사 · \(model.audio.finalModelRole.modelName)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help("정밀 전사 · \(model.audio.finalModelRole.modelName)")
                     }
                 }
                 Text("화면을 이동해도 녹음은 시작한 회의에 계속 저장됩니다. 녹음 원본은 명시적으로 삭제할 때까지 보관하며 일반 백업에는 포함되지 않습니다.")
@@ -95,11 +120,15 @@ struct MeetingAudioControlsView: View {
     }
     @ViewBuilder private var primaryControls: some View {
         if model.audio.isCapturing {
-            Label("\(model.audio.meetingTitle) · \(meetingDuration(model.audio.elapsed))", systemImage: "record.circle")
-                .foregroundStyle(.red).monospacedDigit()
+            Label("\(model.audio.meetingTitle) · \(MeetingTimeText.duration(model.audio.elapsed))", systemImage: "record.circle")
+                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : StatusTone.danger.color)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("녹음 중 \(model.audio.meetingTitle) · \(MeetingTimeText.duration(model.audio.elapsed))")
             Button("녹음 중지", systemImage: "stop.fill") { model.stopRecording() }
                 .buttonStyle(.borderedProminent).tint(.red)
                 .disabled(model.audio.phase == .stopping)
+                .worklogHelp("현재 회의 녹음 중지")
             if model.selected?.id != model.audio.meetingID, let id = model.audio.meetingID {
                 Button("녹음 중인 회의 보기") { model.select(id) }
             }
@@ -189,6 +218,7 @@ private struct MeetingCaptureSettingsView: View {
             ForEach(audio.applications) { Text($0.name).tag($0.id) }
         }.frame(maxWidth: 380)
         Button("앱 목록 열기…") { Task { await audio.refreshApplications() } }
+            .worklogHelp("실행 중인 회의 앱 목록 새로고침")
     }
 }
 
@@ -215,6 +245,7 @@ private struct MeetingModelPreparationView: View {
                         Text(item.role.label)
                         Text("다운로드 \(ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file)) · \(item.license) · \(item.revision.prefix(8))")
                             .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         if item.role == model.audio.models.preparingRole {
                             Text(ModelDownloadProgressText.caption(
                                 completed: model.audio.models.progress?.completedBytes ?? 0,
@@ -224,28 +255,42 @@ private struct MeetingModelPreparationView: View {
                             .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     Button(model.audio.models.readyRoles.contains(item.role) ? "검증 / 다시 준비" : "준비") { model.audio.prepare(item.role) }
                         .disabled(model.isBusy)
+                        .worklogHelp(model.audio.models.readyRoles.contains(item.role) ? "저장된 \(item.role.label) 모델 검증 또는 다시 준비" : "\(item.role.label) 모델을 내려받아 준비")
                 }
             }
             if model.audio.models.isPreparing {
-                ProgressView(value: model.audio.models.progress?.fraction ?? 0)
+                let fraction = min(1, max(0, model.audio.models.progress?.fraction ?? 0))
+                ProgressView(value: fraction)
+                    .accessibilityLabel("모델 준비 진행률")
+                    .accessibilityValue("\(Int(fraction * 100))%")
                 Button("모델 준비 취소") { model.audio.models.cancel() }
+                    .worklogHelp("진행 중인 로컬 모델 준비 취소")
             }
-            if let text = model.audio.models.message { Text(text).font(.caption).foregroundStyle(.secondary) }
+            if let text = model.audio.models.message {
+                Text(text).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("준비를 누를 때만 Hugging Face에서 고정 버전의 공개 모델을 받습니다. 음성·메모를 보내지 않으며 추론 중 자동 다운로드하지 않습니다.")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text("Whisper: OpenAI / Argmax · Cohere Transcribe: Cohere Labs, FluidInference Core ML 변환 · SpeakerKit: Pyannote/CNRS, WeSpeaker/WeNet, VBx/Brno University of Technology, Argmax Core ML 변환. 모델은 WorkLog에서 변경하지 않았습니다.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Link("Argmax SDK 및 고지", destination: URL(string: "https://github.com/argmaxinc/argmax-oss-swift/tree/v1.2.0")!)
-                Link("FluidAudio", destination: URL(string: "https://github.com/FluidInference/FluidAudio/tree/v0.18.8")!)
-                Link("Cohere 모델 카드", destination: URL(string: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano")!)
-                Link("화자 모델 출처", destination: URL(string: "https://huggingface.co/argmaxinc/speakerkit-coreml")!)
-                Link("CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { attributionLinks }
+                VStack(alignment: .leading, spacing: 4) { attributionLinks }
             }.font(.caption)
         }
+    }
+    @ViewBuilder private var attributionLinks: some View {
+        Link("Argmax SDK 및 고지", destination: URL(string: "https://github.com/argmaxinc/argmax-oss-swift/tree/v1.2.0")!)
+        Link("FluidAudio", destination: URL(string: "https://github.com/FluidInference/FluidAudio/tree/v0.18.8")!)
+        Link("Cohere 모델 카드", destination: URL(string: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano")!)
+        Link("화자 모델 출처", destination: URL(string: "https://huggingface.co/argmaxinc/speakerkit-coreml")!)
+        Link("CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
     }
 }
 
@@ -266,21 +311,30 @@ struct MeetingLiveTranscriptView: View {
                             ForEach(Array(audio.visible.suffix(200))) { segment in
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack {
-                                        Text("\(meetingDuration(segment.start)) · \(segment.trackID == "system" ? "회의 앱" : "마이크/현장")")
+                                        Text("\(MeetingTimeText.duration(segment.start)) · \(segment.trackID == "system" ? "회의 앱" : "마이크/현장")")
                                         Text(segment.stability == .partial ? "인식 중" : "안정 미리보기")
                                     }.font(.caption).foregroundStyle(.secondary)
                                     Text(segment.text).textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }.id(segment.id)
                             }
                             Color.clear.frame(height: 1).id("live-end")
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(minHeight: 100, maxHeight: 260)
+                        .accessibilityLabel("실시간 미리보기 구간")
                         .onScrollPhaseChange { _, phase in if phase == .interacting { follow = false } }
                         .onChange(of: audio.visible) { _, _ in if follow { proxy.scrollTo("live-end", anchor: .bottom) } }
                         .onChange(of: follow) { _, value in if value { proxy.scrollTo("live-end", anchor: .bottom) } }
                 }
-                if audio.visible.isEmpty { Text("음성을 기다리는 중입니다. 모델이 없으면 원본만 녹음합니다.").font(.caption).foregroundStyle(.secondary) }
-                if let message = audio.previewMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+                if audio.visible.isEmpty {
+                    Text("음성을 기다리는 중입니다. 모델이 없으면 원본만 녹음합니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let message = audio.previewMessage {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }.padding(6)
         }
     }
@@ -292,7 +346,10 @@ struct MeetingRecordingLibraryView: View {
     var body: some View {
         GroupBox("보관한 녹음") {
             VStack(alignment: .leading, spacing: 10) {
-                if model.recordings.isEmpty { Text("아직 보관한 녹음이 없습니다.").foregroundStyle(.secondary) }
+                if model.recordings.isEmpty {
+                    Text("아직 보관한 녹음이 없습니다.").foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(model.recordings) { recording in
                     recordingRow(recording)
                 }
@@ -311,30 +368,56 @@ struct MeetingRecordingLibraryView: View {
         let processing = model.audio.finalRecordingID == recording.id
         let available = tracks.contains { $0.fileState == .available }
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(recording.startedAt, format: .dateTime.month().day().hour().minute())
+            HStack(alignment: .firstTextBaseline) {
+                Text(recordingDateLabel(recording.startedAt))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(recording.state.meetingLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
-                Menu("정밀 처리") {
-                    Button("정밀 전사만 새로 실행") { model.audio.retryFinalization(recording.id, mode: .refinedOnly) }
-                    Button("정밀 전사 + 화자 분리 (완료 결과 재사용)") { model.audio.retryFinalization(recording.id) }
-                    Button("저장된 정밀 전사에 화자 분리") { model.audio.retryFinalization(recording.id, mode: .diarizationOnly) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    recordingActions(recording, available: available, running: running, processing: processing)
                 }
-                    .disabled(!available || model.audio.isRecovering || model.audio.isCapturing || model.audio.isFinalizing || model.audio.models.isPreparing || model.selected?.deletedAt != nil)
-                Button("원본 내보내기…") { export(recording) }.disabled(!available || running || model.audio.isRecovering)
-                Button("원본 삭제", role: .destructive) { deleting = recording }
-                    .disabled(running || processing || model.audio.isRecovering || model.audio.isFinalizing || recording.state == .discarded)
+                VStack(alignment: .leading, spacing: 8) {
+                    recordingActions(recording, available: available, running: running, processing: processing)
+                }
             }
-            if model.audio.isPastRetention(recording) { Text("정리 기준 기간이 지난 원본 · 자동 삭제되지 않습니다.").font(.caption).foregroundStyle(.secondary) }
-            ForEach(tracks) { track in
-                Text("\(track.kind == .systemAudio ? "회의 앱" : "마이크/현장 · 가져온 음성") · \(meetingDuration(track.duration ?? 0)) · \(track.fileState.meetingLabel)")
+            if model.audio.isPastRetention(recording) {
+                Text("정리 기준 기간이 지난 원본 · 자동 삭제되지 않습니다.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(tracks) { track in
+                Text("\(track.kind == .systemAudio ? "회의 앱" : "마이크/현장 · 가져온 음성") · \(MeetingTimeText.duration(track.duration ?? 0)) · \(track.fileState.meetingLabel)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if recording.state == .interrupted || tracks.contains(where: { $0.fileState == .missing }) {
-                Text("중단되었거나 원본을 찾을 수 없습니다. 원본 보관 폴더를 확인한 뒤 처리할 수 있습니다.").font(.caption).foregroundStyle(.orange)
+                MeetingWarningLabel(message: "중단되었거나 원본을 찾을 수 없습니다. 원본 보관 폴더를 확인한 뒤 처리할 수 있습니다.")
             }
         }.padding(.vertical, 4)
+    }
+    @ViewBuilder private func recordingActions(_ recording: MeetingRecording, available: Bool, running: Bool, processing: Bool) -> some View {
+        Menu("정밀 처리") {
+            Button("정밀 전사만 새로 실행") { model.audio.retryFinalization(recording.id, mode: .refinedOnly) }
+            Button("정밀 전사 + 화자 분리 (완료 결과 재사용)") { model.audio.retryFinalization(recording.id) }
+            Button("저장된 정밀 전사에 화자 분리") { model.audio.retryFinalization(recording.id, mode: .diarizationOnly) }
+        }
+            .disabled(!available || model.audio.isRecovering || model.audio.isCapturing || model.audio.isFinalizing || model.audio.models.isPreparing || model.selected?.deletedAt != nil)
+            .worklogHelp("저장된 녹음을 다시 전사하거나 화자 분리 실행")
+        Button("원본 내보내기…") { export(recording) }.disabled(!available || running || model.audio.isRecovering)
+            .worklogHelp("원본 음성 파일을 선택한 폴더로 복사")
+        Button("원본 삭제", role: .destructive) { deleting = recording }
+            .disabled(running || processing || model.audio.isRecovering || model.audio.isFinalizing || recording.state == .discarded)
+            .worklogHelp("원본 음성 영구 삭제 확인")
+    }
+    private func recordingDateLabel(_ date: Date) -> String {
+        let day = KoreanDateLabel.monthDayWeekday(model.calendar.workDate(of: date), calendar: model.calendar, includeYear: true)
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened,
+                                                   locale: Locale(identifier: "ko_KR"),
+                                                   calendar: model.calendar.calendar,
+                                                   timeZone: model.calendar.timeZone))
+        return "\(day) \(time)"
     }
     private func export(_ recording: MeetingRecording) {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
@@ -348,6 +431,7 @@ struct MeetingRecordingLibraryView: View {
 
 struct MeetingTranscriptVersionsView: View {
     @Bindable var model: MeetingsModel
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var confirmingActivation = false
     @State private var activationMeetingID: String?
     @State private var activationRunID: String?
@@ -357,8 +441,10 @@ struct MeetingTranscriptVersionsView: View {
     var body: some View {
         GroupBox("전사") {
             VStack(alignment: .leading, spacing: 10) {
-                if model.runs.isEmpty { Text("녹음이나 파일을 처리하면 전사 버전이 여기에 쌓입니다.").foregroundStyle(.secondary) }
-                else { versionControls }
+                if model.runs.isEmpty {
+                    Text("녹음이나 파일을 처리하면 전사 버전이 여기에 쌓입니다.").foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else { versionControls }
                 if let run = model.viewedRun {
                     HStack(spacing: 6) {
                         if run.id == model.selected?.activeTranscriptRunID {
@@ -370,9 +456,14 @@ struct MeetingTranscriptVersionsView: View {
                             StatusBadge(label: name, systemImage: "cpu", tone: .neutral)
                         }
                         Text("\(model.segments.count)개 구간").font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !model.speakers.isEmpty { speakerControls }
-                    if let manual = run.manualText { Text(manual).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    if let manual = run.manualText {
+                        Text(manual).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     transcriptSearch
                     playbackControls
                     ScrollViewReader { proxy in
@@ -386,6 +477,13 @@ struct MeetingTranscriptVersionsView: View {
                                         .padding(.horizontal, 8).padding(.vertical, 5)
                                         .background(model.selectedSegmentID == segment.id ? Color.accentColor.opacity(0.12) : Color.clear,
                                                     in: RoundedRectangle(cornerRadius: WorkLogTheme.rowCornerRadius))
+                                        .overlay {
+                                            if model.selectedSegmentID == segment.id && contrast == .increased {
+                                                RoundedRectangle(cornerRadius: WorkLogTheme.rowCornerRadius)
+                                                    .strokeBorder(WorkLogTheme.text, lineWidth: 1)
+                                                    .allowsHitTesting(false)
+                                            }
+                                        }
                                         .padding(.top, continues || index == 0 ? 0 : 8)
                                 }
                                 if rows.isEmpty, !model.segments.isEmpty {
@@ -403,6 +501,7 @@ struct MeetingTranscriptVersionsView: View {
                 }
                 Text("버전을 고르는 것은 비교 화면만 바꿉니다. 활성 전사본 변경은 확인 후 적용하며 이전 버전과 직접 수정 이력은 보존합니다.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: model.viewedRunID) { _, _ in model.refreshRun() }
@@ -437,11 +536,14 @@ struct MeetingTranscriptVersionsView: View {
                 confirmingActivation = true
             }
                 .disabled(model.viewedRun == nil || model.viewedRun?.status != .completed || model.viewedRunID == model.selected?.activeTranscriptRunID || model.isSummarizing || model.selected?.deletedAt != nil)
+                .worklogHelp("선택한 전사 버전을 회의의 활성 원문으로 사용")
             if let run = model.viewedRun, run.stage == .refined, run.status == .completed, let recordingID = run.recordingID {
                 Button("이 버전에 화자 분리") { model.audio.retryFinalization(recordingID, mode: .diarizationOnly, sourceRunID: run.id) }
                     .disabled(model.audio.isFinalizing || model.audio.isCapturing || model.selected?.deletedAt != nil)
+                    .worklogHelp("선택한 정밀 전사 버전으로 화자 분리 실행")
             }
             Button("전사 내보내기…") { exportTranscript() }.disabled(model.viewedRun == nil)
+                .worklogHelp("선택한 전사 버전을 텍스트 파일로 내보내기")
     }
     private var speakerControls: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -451,6 +553,7 @@ struct MeetingTranscriptVersionsView: View {
             }
             Text("화자 표시는 추정입니다. 목소리 특징만으로 실명이나 동일인을 확정하지 않습니다. 이름을 눌러 바꿀 수 있습니다.")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
     @ViewBuilder private var speakerButtons: some View {
@@ -482,34 +585,57 @@ struct MeetingTranscriptVersionsView: View {
             Button {
                 model.selectedSegmentID = segment.id; model.audio.play(segment)
             } label: {
-                Label(meetingDuration(segment.start), systemImage: model.audio.playingSegmentID == segment.id && model.audio.isPlaying ? "speaker.wave.2.fill" : "play.fill")
+                Label(MeetingTimeText.duration(segment.start), systemImage: model.audio.playingSegmentID == segment.id && model.audio.isPlaying ? "speaker.wave.2.fill" : "play.fill")
                     .labelStyle(.titleAndIcon).monospacedDigit().font(.caption)
             }
             .buttonStyle(.borderless)
             .frame(width: 74, alignment: .leading)
             .disabled(!available)
-            .help(available ? "\(meetingDuration(segment.start))–\(meetingDuration(segment.end)) 재생" : "원본 없음 · 전사 읽기·수정 가능")
-            .accessibilityLabel("\(meetingDuration(segment.start))부터 \(meetingDuration(segment.end))까지 재생")
+            .help(available ? "\(MeetingTimeText.duration(segment.start))–\(MeetingTimeText.duration(segment.end)) 재생" : "원본 없음 · 전사 읽기·수정 가능")
+            .accessibilityLabel("\(MeetingTimeText.duration(segment.start))부터 \(MeetingTimeText.duration(segment.end))까지 재생")
             VStack(alignment: .leading, spacing: 3) {
                 if !continuesTurn || segment.isUserEdited || !segment.isFinal {
                     HStack(spacing: 6) {
                         if let name, !continuesTurn {
-                            Text(name).font(.caption.weight(.semibold)).foregroundStyle(speakerColor(segment.speakerID))
+                            Text(name).font(.caption.weight(.semibold))
+                                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : speakerColor(segment.speakerID))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        if !segment.isFinal { Text("미확정 구간").font(.caption).foregroundStyle(.orange) }
-                        if segment.isUserEdited { Text("수정됨").font(.caption).foregroundStyle(.secondary) }
+                        if !segment.isFinal {
+                            Text("미확정 구간").font(.caption)
+                                .foregroundStyle(contrast == .increased ? WorkLogTheme.text : StatusTone.warning.color)
+                                .fixedSize()
+                        }
+                        if segment.isUserEdited {
+                            Text("수정됨").font(.caption).foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
                     }
                 }
-                Text(highlighted(segment.text)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                Text(highlighted(segment.text)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if segment.isUserEdited, selected {
                     DisclosureGroup("모델 원문") { Text(segment.originalText).font(.caption).textSelection(.enabled) }
                 }
                 if selected {
-                    HStack {
-                        Button("업무 연결…") { model.reviewTask(text: segment.text, key: "segment:\(segment.id)", segment: segment) }
-                            .disabled(readOnly)
-                        Button("수정…") { editingSegment = segment }
-                            .disabled(readOnly || model.isSummarizing || model.viewedRun?.status == .running)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Button("업무 연결…") { model.reviewTask(text: segment.text, key: "segment:\(segment.id)", segment: segment) }
+                                .disabled(readOnly)
+                                .worklogHelp("선택한 전사 구간으로 업무 연결 검토")
+                            Button("수정…") { editingSegment = segment }
+                                .disabled(readOnly || model.isSummarizing || model.viewedRun?.status == .running)
+                                .worklogHelp("선택한 전사 구간 수정")
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Button("업무 연결…") { model.reviewTask(text: segment.text, key: "segment:\(segment.id)", segment: segment) }
+                                .disabled(readOnly)
+                                .worklogHelp("선택한 전사 구간으로 업무 연결 검토")
+                            Button("수정…") { editingSegment = segment }
+                                .disabled(readOnly || model.isSummarizing || model.viewedRun?.status == .running)
+                                .worklogHelp("선택한 전사 구간 수정")
+                        }
                     }.controlSize(.small)
                 }
             }
@@ -530,15 +656,15 @@ struct MeetingTranscriptVersionsView: View {
     }
     private var transcriptSearch: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                TextField("전사에서 찾기 (⌘F)", text: $model.segmentFilter.query).focused($searchFocused)
-                    .textFieldStyle(.roundedBorder)
-                Button("찾기") { searchFocused = true }.keyboardShortcut("f", modifiers: .command)
-                Button("이전", systemImage: "chevron.up") { moveResult(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
-                    .labelStyle(.iconOnly).help("이전 결과 ⇧⌘G")
-                Button("다음", systemImage: "chevron.down") { moveResult(1) }.keyboardShortcut("g", modifiers: .command)
-                    .labelStyle(.iconOnly).help("다음 결과 ⌘G")
-                Text("\(model.filteredSegments.count)개").font(.caption).monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    searchField
+                    searchControls
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    searchField
+                    HStack(spacing: 8) { searchControls }
+                }
             }
             DisclosureGroup("구간 필터") {
                 Picker("화자", selection: Binding(get: { model.segmentFilter.speakerID ?? "" }, set: { model.segmentFilter.speakerID = $0.isEmpty ? nil : $0 })) {
@@ -548,38 +674,76 @@ struct MeetingTranscriptVersionsView: View {
                 Toggle("화자 미확인만", isOn: $model.segmentFilter.unknownSpeakerOnly)
                 Toggle("미확정 구간만", isOn: $model.segmentFilter.unconfirmedOnly)
                 Toggle("수정한 구간만", isOn: $model.segmentFilter.editedOnly)
-                HStack {
-                    TextField("시작 초 (선택)", value: $model.segmentFilter.start, format: .number)
-                    TextField("종료 초 (선택)", value: $model.segmentFilter.end, format: .number)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { segmentBoundFields }
+                    VStack(alignment: .leading, spacing: 6) { segmentBoundFields }
                 }
                 Button("필터 해제") { model.segmentFilter = MeetingSegmentFilter() }
+                    .worklogHelp("전사 구간 필터 초기화")
             }
         }
     }
+    private var searchField: some View {
+        TextField("전사에서 찾기 (⌘F)", text: $model.segmentFilter.query).focused($searchFocused)
+            .textFieldStyle(.roundedBorder)
+            .frame(minWidth: 180)
+            .accessibilityLabel("전사에서 찾기")
+    }
+    @ViewBuilder private var searchControls: some View {
+        Button("찾기") { searchFocused = true }.keyboardShortcut("f", modifiers: .command)
+            .worklogHelp("전사에서 찾기", keys: "⌘F")
+        Button("이전", systemImage: "chevron.up") { moveResult(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            .labelStyle(.iconOnly).accessibilityLabel("이전 검색 결과").help("이전 결과 ⇧⌘G")
+        Button("다음", systemImage: "chevron.down") { moveResult(1) }.keyboardShortcut("g", modifiers: .command)
+            .labelStyle(.iconOnly).accessibilityLabel("다음 검색 결과").help("다음 결과 ⌘G")
+        Text("\(model.filteredSegments.count)개").font(.caption).monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    @ViewBuilder private var segmentBoundFields: some View {
+        TextField("시작 초 (선택)", value: $model.segmentFilter.start, format: .number)
+            .accessibilityLabel("구간 시작 초")
+        TextField("종료 초 (선택)", value: $model.segmentFilter.end, format: .number)
+            .accessibilityLabel("구간 종료 초")
+    }
     @ViewBuilder private var playbackControls: some View {
-        if let message = model.audio.playbackMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+        if let message = model.audio.playbackMessage {
+            Text(message).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if model.audio.playingSegmentID != nil {
-            HStack {
-                Button(model.audio.isPlaying ? "일시정지" : "재생") { model.audio.togglePlayback() }.keyboardShortcut("p", modifiers: [.command, .option])
-                Button("정지") { model.audio.stopPlayback() }
-                Button("−5초") { model.audio.skipPlayback(-5) }
-                Button("+5초") { model.audio.skipPlayback(5) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { playbackButtons }
+                VStack(alignment: .leading, spacing: 6) { playbackButtons }
             }
             HStack {
                 Picker("배속", selection: Binding(get: { model.audio.playbackRate }, set: { model.audio.playbackRate = $0 })) {
                     Text("0.75×").tag(Float(0.75)); Text("1×").tag(Float(1)); Text("1.25×").tag(Float(1.25)); Text("1.5×").tag(Float(1.5)); Text("2×").tag(Float(2))
                 }.frame(maxWidth: 100)
-                Text(meetingDuration(model.audio.playbackPosition)).monospacedDigit()
+                Text(MeetingTimeText.duration(model.audio.playbackPosition)).monospacedDigit()
             }
             if let range = model.audio.playbackRange, range.upperBound > range.lowerBound {
                 Slider(value: Binding(get: { min(max(model.audio.playbackPosition, range.lowerBound), range.upperBound) },
                                       set: { model.audio.seekPlayback(to: $0) }), in: range)
                     .accessibilityLabel("구간 재생 위치")
-                    .accessibilityValue("\(meetingDuration(range.lowerBound)) ~ \(meetingDuration(range.upperBound))")
-                Text("재생 구간 \(meetingDuration(range.lowerBound)) ~ \(meetingDuration(range.upperBound)) 안에서만 이동합니다.").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityValue("\(MeetingTimeText.duration(range.lowerBound)) ~ \(MeetingTimeText.duration(range.upperBound))")
+                Text("재생 구간 \(MeetingTimeText.duration(range.lowerBound)) ~ \(MeetingTimeText.duration(range.upperBound)) 안에서만 이동합니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text("구간 버튼으로 재생하면 끝에서 멈춥니다. 정지하거나 다른 회의로 이동하면 재생을 종료합니다.").font(.caption).foregroundStyle(.secondary)
+            Text("구간 버튼으로 재생하면 끝에서 멈춥니다. 정지하거나 다른 회의로 이동하면 재생을 종료합니다.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+    @ViewBuilder private var playbackButtons: some View {
+        Button(model.audio.isPlaying ? "일시정지" : "재생") { model.audio.togglePlayback() }.keyboardShortcut("p", modifiers: [.command, .option])
+            .worklogHelp(model.audio.isPlaying ? "재생 일시정지" : "선택한 구간 재생", keys: "⌥⌘P")
+        Button("정지") { model.audio.stopPlayback() }
+            .worklogHelp("구간 재생 정지")
+        Button("−5초") { model.audio.skipPlayback(-5) }
+            .worklogHelp("5초 뒤로 이동")
+        Button("+5초") { model.audio.skipPlayback(5) }
+            .worklogHelp("5초 앞으로 이동")
     }
     private func moveResult(_ direction: Int) {
         let rows = model.filteredSegments
@@ -624,21 +788,30 @@ private struct MeetingSegmentEditor: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("전사 구간 수정 · \(meetingDuration(segment.start))").font(.headline)
+            Text("전사 구간 수정 · \(MeetingTimeText.duration(segment.start))").font(.headline)
             TextEditor(text: $text).frame(minHeight: 180).accessibilityLabel("수정할 전사 구간")
             Picker("화자", selection: $speakerID) {
                 Text("미확정").tag("")
                 ForEach(model.speakers) { Text($0.displayName).tag($0.id) }
             }
             Text("모델 원문과 기존 수정 이력은 유지됩니다.").font(.caption).foregroundStyle(.secondary)
-            if let message = model.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+                .fixedSize(horizontal: false, vertical: true)
+            if let message = model.message {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                    .worklogHelp("전사 구간 수정 취소", keys: "Esc")
                 Spacer()
-                Button("수정 저장") { if model.editSegment(segment, text: text, speakerID: speakerID.isEmpty ? nil : speakerID) { dismiss() } }
+                Button("수정 저장") {
+                    guard !worklogHasMarkedText else { return }
+                    if model.editSegment(segment, text: text, speakerID: speakerID.isEmpty ? nil : speakerID) { dismiss() }
+                }
                     .keyboardShortcut(.defaultAction)
+                    .worklogHelp("전사 구간 수정 저장", keys: "Return")
             }
-        }.padding(20).frame(width: 560)
+        }.padding(20).frame(minWidth: 380, idealWidth: 560, maxWidth: 680)
     }
 }
 
@@ -651,15 +824,24 @@ private struct MeetingSpeakerEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("이 전사 버전의 화자 이름 수정").font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
             TextField("표시 이름", text: $name)
-            if let message = model.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if let message = model.message {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                    .worklogHelp("화자 이름 수정 취소", keys: "Esc")
                 Spacer()
-                Button("이름 저장") { if model.renameSpeaker(speaker, name: name) { dismiss() } }
+                Button("이름 저장") {
+                    guard !worklogHasMarkedText else { return }
+                    if model.renameSpeaker(speaker, name: name) { dismiss() }
+                }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).keyboardShortcut(.defaultAction)
+                    .worklogHelp("화자 이름 저장", keys: "Return")
             }
-        }.padding(20).frame(width: 420)
+        }.padding(20).frame(minWidth: 320, idealWidth: 420, maxWidth: 560)
     }
 }
 
@@ -670,10 +852,6 @@ private func meetingModelName(_ identifier: String) -> String? {
     if id.contains("turbo") { return "Whisper turbo" }
     if id.contains("whisper") { return "Whisper large-v3" }
     return nil
-}
-private func meetingDuration(_ value: Double) -> String {
-    let seconds = Int(max(0, value.isFinite ? value : 0))
-    return seconds >= 3_600 ? String(format: "%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60) : String(format: "%02d:%02d", seconds / 60, seconds % 60)
 }
 private extension MeetingRecordingState {
     var meetingLabel: String { switch self { case .recording: "녹음 중"; case .paused: "일시 정지"; case .completed: "보관됨"; case .interrupted: "중단 복구"; case .failed: "처리 실패"; case .discarded: "원본 삭제됨" } }

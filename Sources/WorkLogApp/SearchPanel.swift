@@ -144,9 +144,10 @@ import WorkLogCore
                 HStack(spacing: 10) {
                     Text("WorkLog 검색")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WorkLogTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer()
+                    Spacer(minLength: 8)
                     Keycap("esc").accessibilityHidden(true)
                 }
                 .overlay(SearchWindowDragArea())
@@ -333,6 +334,9 @@ import WorkLogCore
         context.coordinator.parent = self
         field.placeholderString = allowsAIQuestion ? "기록·Secret 제목을 찾거나, 업무에 대해 질문하세요" : "Secret 제목·그룹명을 찾으세요"
         field.setAccessibilityLabel(allowsAIQuestion ? "원문 검색" : "Secret 제목 검색")
+        field.setAccessibilityHelp(allowsAIQuestion
+            ? "위아래 결과 선택 · Tab 결과로 이동 · Return 열기 · Command F 검색어 · Secret은 AI로 보내지 않습니다"
+            : "위아래 결과 선택 · Tab 결과로 이동 · Return Secret 열기 · Command F 검색어")
         if (field.currentEditor() as? NSTextInputClient)?.hasMarkedText() != true, field.stringValue != text { field.stringValue = text }
         if isFocused, field.currentEditor() == nil {
             DispatchQueue.main.async { [weak field] in

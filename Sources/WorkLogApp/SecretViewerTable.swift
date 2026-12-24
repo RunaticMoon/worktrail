@@ -10,6 +10,7 @@ import WorkLogCore
     var focusRequest: Int = 0
     private enum Control: Hashable { case row(String), copy(String) }
     @FocusState private var focusedControl: Control?
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var canRead: Bool {
         !model.isLocked && !model.isEditing && model.canEdit(from: host) && !model.hasRecoverableDraft
@@ -20,8 +21,11 @@ import WorkLogCore
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("key").frame(width: 132, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("값").frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("복사").frame(width: 48)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.callout.weight(.medium)).foregroundStyle(WorkLogTheme.muted)
                 .padding(.horizontal, 8).accessibilityHidden(true)
@@ -76,7 +80,10 @@ import WorkLogCore
                         .background(model.focusedRowId == row.id ? WorkLogTheme.accentSoft : Color.clear)
                         .overlay(alignment: .leading) {
                             if model.focusedRowId == row.id {
-                                Rectangle().fill(WorkLogTheme.accent).frame(width: 2).allowsHitTesting(false)
+                                Rectangle()
+                                    .fill(contrast == .increased ? WorkLogTheme.text : WorkLogTheme.accent)
+                                    .frame(width: contrast == .increased ? 3 : 2)
+                                    .allowsHitTesting(false)
                             }
                         }
                         .id(row.id)
@@ -85,6 +92,8 @@ import WorkLogCore
                 }
                 Text("클릭·Return·⌘C 복사 · ↑↓ 선택 이동")
                     .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("클릭, Return, Command C로 복사. 위아래 화살표로 선택 이동.")
             }
             .disabled(!canRead)
             .onKeyPress(characters: CharacterSet(charactersIn: "c"), phases: .down) { press in
@@ -152,6 +161,7 @@ import WorkLogCore
         .buttonStyle(.bordered)
         .worklogKeyboardActivation(toggleVisibility)
         .worklogHelp(model.showsValues ? "값 가리기" : "값 보기")
+        .accessibilityHint(model.showsValues ? "값을 가립니다" : "값을 표시합니다")
         .disabled(model.isLocked || !model.canEdit(from: host) || model.hasRecoverableDraft)
     }
 
