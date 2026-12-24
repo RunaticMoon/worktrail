@@ -47,6 +47,10 @@ struct SettingsScreen: View {
         }
     }
 
+    private var mutedText: Color {
+        contrast == .increased ? WorkLogTheme.text : WorkLogTheme.muted
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScreenHeader(title: "설정", purpose: "입력부터 AI까지, 내 작업 방식에 맞게")
@@ -118,7 +122,10 @@ struct SettingsScreen: View {
             .overlay {
                 if matchingDestinations.isEmpty {
                     Text("일치하는 설정이 없습니다")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.center)
+                        .padding(12)
                 }
             }
         }
@@ -132,6 +139,8 @@ struct SettingsScreen: View {
         TextField("설정 검색", text: $query)
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel("설정 항목 검색")
+            .accessibilityHint("단축키, 모델, 백업처럼 바꾸려는 설정을 검색합니다")
+            .worklogHelp("단축키, 모델, 백업처럼 바꾸려는 설정 검색")
     }
 
     private var compactNavigation: some View {
@@ -146,6 +155,7 @@ struct SettingsScreen: View {
                 .pickerStyle(.menu)
                 .accessibilityLabel("설정 목차")
                 .accessibilityHint(destination.subtitle)
+                .worklogHelp("설정 목차 선택")
             }
         }
         .padding(12)
@@ -168,6 +178,8 @@ struct SettingsScreen: View {
                     } actions: {
                         Button("모든 설정 보기") { query = "" }
                             .worklogKeyboardActivation { query = "" }
+                            .accessibilityHint("검색어를 지우고 모든 설정을 표시합니다")
+                            .worklogHelp("검색어를 지우고 모든 설정 표시")
                     }
                 } else {
                     Section {
@@ -227,7 +239,7 @@ struct SettingsScreen: View {
                 Spacer(minLength: 8)
                 if model.hasChanges {
                     Text("저장하지 않은 변경사항")
-                        .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                        .font(.caption).foregroundStyle(mutedText)
                         .fixedSize()
                 }
                 saveButton.fixedSize()
@@ -235,7 +247,7 @@ struct SettingsScreen: View {
             VStack(alignment: .leading, spacing: 8) {
                 if model.hasChanges {
                     Text("저장하지 않은 변경사항")
-                        .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                        .font(.caption).foregroundStyle(mutedText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
@@ -250,7 +262,9 @@ struct SettingsScreen: View {
     private var revertButton: some View {
         Button("변경 되돌리기") { model.reset() }
             .worklogKeyboardActivation { model.reset() }.disabled(!model.hasChanges)
-            .focusable().worklogHelp("마지막 저장 설정으로 되돌리기")
+            .focusable()
+            .accessibilityHint("저장하지 않은 변경사항을 마지막 저장 설정으로 되돌립니다")
+            .worklogHelp("마지막 저장 설정으로 되돌리기")
     }
 
     private var saveButton: some View {
@@ -258,7 +272,9 @@ struct SettingsScreen: View {
             .buttonStyle(.borderedProminent)
             .worklogKeyboardActivation(save)
             .keyboardShortcut("s", modifiers: .command).disabled(!model.hasChanges)
-            .focusable().worklogHelp("설정 검증 후 저장 · 단축키 적용", keys: "⌘S")
+            .focusable()
+            .accessibilityHint("설정을 검증하고 저장합니다. 단축키 변경은 저장 후 적용됩니다")
+            .worklogHelp("설정 검증 후 저장 · 단축키 적용", keys: "⌘S")
     }
 
     private func save() { onSave(); errorFocused = !model.errors.isEmpty }
@@ -289,6 +305,9 @@ struct SettingsScreen: View {
                 }
                 .labelsHidden().pickerStyle(.menu)
                 .frame(maxWidth: 280, alignment: .leading)
+                .accessibilityLabel("기본 입력 유형")
+                .accessibilityHint("빠른 입력을 열 때 처음 표시할 유형입니다")
+                .worklogHelp("빠른 입력을 열 때 처음 표시할 입력 유형")
             }
             hint("빠른 입력을 열 때 처음 표시할 유형입니다.")
             hint("Secret을 선택하면 보관함의 새 항목을 엽니다. 잠금 상태에서는 기기 인증이 필요합니다.")
@@ -305,7 +324,9 @@ struct SettingsScreen: View {
             .frame(maxWidth: 420, alignment: .leading)
             Button("단축키 기본값으로 되돌리기") { model.restoreDefaultHotkeys() }
                 .worklogKeyboardActivation { model.restoreDefaultHotkeys() }
-                .focusable().worklogHelp("빠른 입력·검색 전역 단축키 기본값 복원 · 저장 후 적용")
+                .focusable()
+                .accessibilityHint("빠른 입력과 검색 단축키를 기본값으로 되돌립니다. 저장 후 적용됩니다")
+                .worklogHelp("빠른 입력·검색 전역 단축키 기본값 복원 · 저장 후 적용")
             hint("조합을 누른 뒤 새 단축키를 입력하세요. 기본값은 빠른 입력 ⌃⌥Space, 검색 ⌃⌥D입니다. 변경은 설정 저장 후 적용됩니다.")
             hint("다른 앱과 충돌해 등록에 실패하면 기존 단축키를 유지합니다.")
             Divider()
@@ -344,7 +365,7 @@ struct SettingsScreen: View {
                                onBeginRecording: onBeginHotkeyRecording, onEndRecording: onEndHotkeyRecording)
                 if registered {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                        .font(.caption).foregroundStyle(mutedText)
                         .frame(width: 16, height: 28)
                         .help([diagnostic.registrationText, diagnostic.recentPressText].compactMap { $0 }.joined(separator: " · "))
                         .accessibilityLabel("\(title) 단축키 등록됨")
@@ -352,7 +373,7 @@ struct SettingsScreen: View {
             }
             if !registered {
                 Label(diagnostic.registrationText, systemImage: "exclamationmark.circle")
-                    .font(.caption).foregroundStyle(WorkLogTheme.muted)
+                    .font(.caption).foregroundStyle(mutedText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let failure = diagnostic.lastFailure, failure != diagnostic.registrationText {
@@ -372,7 +393,7 @@ struct SettingsScreen: View {
     private func shortcutRow(_ title: String, keys: String) -> some View {
         GridRow {
             Text(title).fixedSize(horizontal: false, vertical: true)
-            Text(keys).font(.system(.callout, design: .monospaced)).foregroundStyle(WorkLogTheme.muted)
+            Text(keys).font(.system(.callout, design: .monospaced)).foregroundStyle(mutedText)
                 .fixedSize()
         }
         .accessibilityElement(children: .combine).accessibilityLabel("\(title), \(keys)")
@@ -382,27 +403,67 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(model.aiConnectionSummary.title, systemImage: aiStatusSymbol).font(.headline)
+                    .foregroundStyle(WorkLogTheme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(model.aiConnectionSummary.title). \(model.aiConnectionSummary.detail)")
                 hint(model.aiConnectionSummary.detail)
             }
             Divider()
             Toggle("일반 기록에 AI 사용", isOn: $model.draft.aiEnabled).toggleStyle(.switch)
+                .accessibilityHint("켜면 선택한 공급자에 일반 기록을 전송합니다. Secret은 제외합니다.")
+                .worklogHelp("일반 기록을 AI 요청에 사용할지 정합니다. Secret은 전송하지 않습니다.")
             hint(SettingsModel.transmissionNotice)
-            Picker("AI 연결 방식", selection: Binding(get: { model.aiConnection.kind }, set: { model.selectConnection($0); apiKey = "" })) {
-                ForEach(AIConnectionKind.allCases, id: \.self) { Text($0.title).tag($0) }
+            field("AI 연결 방식") {
+                Picker("AI 연결 방식", selection: Binding(get: { model.aiConnection.kind }, set: { model.selectConnection($0); apiKey = "" })) {
+                    ForEach(AIConnectionKind.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.menu)
+                .accessibilityLabel("AI 연결 방식")
+                .worklogHelp("Codex CLI 또는 OpenAI 호환 API 연결 방식 선택")
             }
             if model.aiConnection.kind == .codexCLI {
-                TextField("Codex CLI 실행 파일", text: Binding(get: { model.draft.codexExecutablePath ?? "" },
-                    set: { model.draft.codexExecutablePath = $0.isEmpty ? nil : $0 }), prompt: Text("자동 탐색 · ~/.local/bin/codex"))
-                    .textFieldStyle(.roundedBorder)
+                field("Codex CLI 실행 파일") {
+                    TextField("Codex CLI 실행 파일", text: Binding(get: { model.draft.codexExecutablePath ?? "" },
+                        set: { model.draft.codexExecutablePath = $0.isEmpty ? nil : $0 }), prompt: Text("자동 탐색 · ~/.local/bin/codex"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Codex CLI 실행 파일")
+                        .accessibilityHint("비워 두면 PATH와 기본 설치 위치에서 찾습니다")
+                        .worklogHelp("비워 두면 PATH와 기본 설치 위치에서 Codex CLI를 찾습니다")
+                }
                 hint("설치된 Codex CLI의 로그인 계정을 사용합니다. 터미널에서 codex login으로 Enterprise 계정에 로그인한 뒤 상태를 확인하세요. WorkLog는 CLI 토큰을 읽거나 복사하지 않습니다.")
                 hint("실행 파일 경로를 비워 두면 PATH와 기본 설치 위치에서 찾습니다.")
             } else {
-                Button("DeepSeek 기본값 사용") { model.useDeepSeekPreset(); apiKey = "" }
-                TextField("API 기본 URL", text: $model.aiConnection.baseURL, prompt: Text("https://api.deepseek.com"))
-                    .textFieldStyle(.roundedBorder)
-                TextField("기본 모델", text: $model.aiConnection.model, prompt: Text("deepseek-flash"))
-                    .textFieldStyle(.roundedBorder)
-                SecureField("API 키", text: $apiKey).textFieldStyle(.roundedBorder)
+                Button("DeepSeek 기본값 사용") { useDeepSeekPreset() }
+                    .worklogKeyboardActivation(useDeepSeekPreset)
+                    .focusable()
+                    .accessibilityHint("API 주소와 기본 모델을 DeepSeek 기본값으로 채웁니다")
+                    .worklogHelp("DeepSeek 호환 API 주소와 기본 모델을 채웁니다")
+                field("API 기본 URL") {
+                    TextField("API 기본 URL", text: $model.aiConnection.baseURL, prompt: Text("https://api.deepseek.com"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("API 기본 URL")
+                        .accessibilityHint("OpenAI 호환 API의 기본 주소입니다")
+                        .worklogHelp("OpenAI 호환 API의 기본 주소")
+                }
+                field("기본 모델") {
+                    TextField("기본 모델", text: $model.aiConnection.model, prompt: Text("deepseek-flash"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("기본 모델")
+                        .accessibilityHint("작업별 모델을 지정하지 않았을 때 사용할 모델입니다")
+                        .worklogHelp("작업별 모델을 지정하지 않았을 때 사용할 기본 모델")
+                }
+                field("API 키") {
+                    SecureField("API 키", text: $apiKey)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("API 키")
+                        .accessibilityHint("현재 API 주소의 Keychain 항목에 저장할 키를 입력합니다")
+                        .worklogHelp("현재 API 주소의 Keychain에 저장할 API 키")
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { apiKeyActions }
                     VStack(alignment: .leading, spacing: 8) { apiKeyActions }
@@ -413,24 +474,38 @@ struct SettingsScreen: View {
                 } message: {
                     Text("현재 API 주소에 저장된 키를 macOS Keychain에서 삭제합니다. 다시 사용하려면 키를 새로 입력해 저장해야 합니다.")
                 }
-                if let message = model.apiKeyMessage { hint(message) }
+                if let message = model.apiKeyMessage {
+                    hint(message)
+                        .accessibilityLabel("API 키 상태: \(message)")
+                }
                 hint("키는 입력한 API 주소별로 macOS Keychain에 저장됩니다. 주소를 바꾸면 해당 주소의 키를 따로 저장하세요. 기본 URL 아래 /chat/completions를 사용합니다.")
                 hint("DeepSeek 등 OpenAI 호환 API에는 공급자의 API 요금이 적용됩니다. JSON 출력 지원 모델을 선택하세요.")
             }
-            HStack(spacing: 12) {
-                Button("연결 상태 확인") { Task { await model.checkAccount() } }
-                    .worklogKeyboardActivation { Task { await model.checkAccount() } }
-                    .disabled(model.isCheckingAccount).focusable()
-                    .worklogHelp("저장한 CLI 로그인 또는 API 연결 상태 확인")
-                if model.isCheckingAccount {
-                    ProgressView().controlSize(.small).accessibilityLabel("AI 연결 상태 확인 중")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { connectionCheckControls }
+                VStack(alignment: .leading, spacing: 8) { connectionCheckControls }
             }
             Text(model.accountMessage)
-                .font(.callout).foregroundStyle(WorkLogTheme.muted)
+                .font(.callout).foregroundStyle(mutedText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("AI 연결 상태: \(model.accountMessage)")
             if model.hasUnsavedAIConnection { hint("연결 설정을 저장한 뒤 상태 확인과 모델 조회를 실행하세요.") }
+        }
+    }
+
+    private func useDeepSeekPreset() {
+        model.useDeepSeekPreset()
+        apiKey = ""
+    }
+
+    @ViewBuilder private var connectionCheckControls: some View {
+        Button("연결 상태 확인") { Task { await model.checkAccount() } }
+            .worklogKeyboardActivation { Task { await model.checkAccount() } }
+            .disabled(model.isCheckingAccount).focusable()
+            .accessibilityHint("저장한 CLI 로그인 또는 API 연결 상태를 확인합니다")
+            .worklogHelp("저장한 CLI 로그인 또는 API 연결 상태 확인")
+        if model.isCheckingAccount {
+            ProgressView().controlSize(.small).accessibilityLabel("AI 연결 상태 확인 중")
         }
     }
 
@@ -439,8 +514,14 @@ struct SettingsScreen: View {
             Task { if await model.saveAPIKey(apiKey) { apiKey = "" } }
         }
         .disabled(apiKey.isEmpty)
+        .focusable()
+        .worklogKeyboardActivation { Task { if await model.saveAPIKey(apiKey) { apiKey = "" } } }
+        .accessibilityHint("입력한 키를 현재 API 주소의 Keychain 항목에 저장합니다")
         .worklogHelp("현재 API 주소의 키를 macOS Keychain에 저장")
         Button("저장된 키 삭제…", role: .destructive) { confirmsDeleteAPIKey = true }
+            .focusable()
+            .worklogKeyboardActivation { confirmsDeleteAPIKey = true }
+            .accessibilityHint("현재 API 주소에 저장된 키를 확인 후 Keychain에서 삭제합니다")
             .worklogHelp("현재 API 주소에 저장된 키를 Keychain에서 삭제")
     }
 
@@ -448,20 +529,19 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
                 hint("Codex CLI는 로그인 계정의 모델을, 호환 API는 설정한 기본 모델을 사용합니다. 작업별 모델 선택은 저장 후 다음 AI 작업부터 적용됩니다.")
-                HStack(spacing: 12) {
-                    Button("모델 목록 불러오기") { Task { await model.refreshModels() } }
-                        .worklogKeyboardActivation { Task { await model.refreshModels() } }
-                        .disabled(model.isLoadingModels).focusable()
-                        .worklogHelp("연결된 AI 공급자에서 사용 가능한 모델 목록 조회")
-                    if model.isLoadingModels {
-                        ProgressView().controlSize(.small).accessibilityLabel("사용 가능한 모델 확인 중")
-                    }
-                    Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { modelCatalogControls }
+                    VStack(alignment: .leading, spacing: 8) { modelCatalogControls }
                 }
-                if !model.modelCatalogMessage.isEmpty { hint(model.modelCatalogMessage) }
+                if !model.modelCatalogMessage.isEmpty {
+                    hint(model.modelCatalogMessage)
+                        .accessibilityLabel("모델 목록 상태: \(model.modelCatalogMessage)")
+                }
                 Button("작업별 기본값으로 되돌리기") { model.restoreDefaultAIProfiles() }
                     .worklogKeyboardActivation { model.restoreDefaultAIProfiles() }
-                    .focusable().worklogHelp("모든 작업의 모델과 사고 수준을 기본값으로 복원 · 저장 후 적용")
+                    .focusable()
+                    .accessibilityHint("모든 작업의 모델과 사고 수준을 기본값으로 되돌립니다. 저장 후 적용됩니다")
+                    .worklogHelp("모든 작업의 모델과 사고 수준을 기본값으로 복원 · 저장 후 적용")
             }
             ForEach(AIJobType.allCases, id: \.rawValue) { type in
                 aiTaskCard(type)
@@ -472,15 +552,32 @@ struct SettingsScreen: View {
         .task { await model.loadModelsIfNeeded() }
     }
 
+    @ViewBuilder private var modelCatalogControls: some View {
+        Button("모델 목록 불러오기") { Task { await model.refreshModels() } }
+            .worklogKeyboardActivation { Task { await model.refreshModels() } }
+            .disabled(model.isLoadingModels).focusable()
+            .accessibilityHint("연결된 AI 공급자에서 사용 가능한 모델 목록을 불러옵니다")
+            .worklogHelp("연결된 AI 공급자에서 사용 가능한 모델 목록 조회")
+        if model.isLoadingModels {
+            ProgressView().controlSize(.small).accessibilityLabel("사용 가능한 모델 확인 중")
+        }
+    }
+
     private func aiTaskCard(_ type: AIJobType) -> some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 16) {
                 hint(model.defaultProfileDescription(for: type))
                 modelPicker(type)
                 if model.aiConnection.kind == .openAICompatible {
-                    TextField("모델 직접 지정", text: Binding(get: { model.modelSelection(for: type) },
-                        set: { model.setModel($0, for: type) }), prompt: Text("비워 두면 API 기본 모델"))
-                        .textFieldStyle(.roundedBorder)
+                    field("모델 직접 지정") {
+                        TextField("모델 직접 지정", text: Binding(get: { model.modelSelection(for: type) },
+                            set: { model.setModel($0, for: type) }), prompt: Text("비워 두면 API 기본 모델"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel("\(jobTitle(type)) 모델 직접 지정")
+                            .accessibilityHint("비워 두면 API 기본 모델을 사용합니다")
+                            .worklogHelp("이 작업에 사용할 API 모델 직접 입력 · 비워 두면 기본 모델")
+                    }
                 }
                 effortPicker(type)
                 field("추가 스킬") {
@@ -488,21 +585,28 @@ struct SettingsScreen: View {
                         get: { model.skillBinding(for: type) }, set: { model.setSkill($0, for: type) }),
                         prompt: Text("SKILL.md 파일 경로"))
                         .labelsHidden()
-                        .textFieldStyle(.roundedBorder).accessibilityLabel("\(jobTitle(type)) 스킬")
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("\(jobTitle(type)) 스킬")
+                        .accessibilityHint("명시적인 SKILL.md 파일 경로를 입력합니다")
+                        .worklogHelp("명시적인 SKILL.md 파일 경로 · 기존 스킬 파일은 수정하지 않습니다")
                 }
                 if !PromptCatalog.purposes(for: type).isEmpty {
-                Button { promptEditor = PromptEditorSelection(job: type) } label: {
-                    Label("프롬프트 편집", systemImage: "square.and.pencil")
-                }
-                .worklogKeyboardActivation { promptEditor = PromptEditorSelection(job: type) }
-                .focusable().accessibilityLabel("\(jobTitle(type)) 프롬프트 편집")
-                .worklogHelp("\(jobTitle(type)) 지침과 출력 예시 편집")
+                    Button { promptEditor = PromptEditorSelection(job: type) } label: {
+                        Label("프롬프트 편집", systemImage: "square.and.pencil")
+                    }
+                    .worklogKeyboardActivation { promptEditor = PromptEditorSelection(job: type) }
+                    .focusable()
+                    .accessibilityLabel("\(jobTitle(type)) 프롬프트 편집")
+                    .accessibilityHint("\(jobTitle(type)) 지침과 출력 예시를 편집합니다")
+                    .worklogHelp("\(jobTitle(type)) 지침과 출력 예시 편집")
                 }
                 if let note = PromptCatalog.usageNote(for: type) { hint(note) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
-            Text(jobTitle(type)).accessibilityAddTraits(.isHeader)
+            Text(jobTitle(type))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -515,8 +619,11 @@ struct SettingsScreen: View {
                 }
             }
             .labelsHidden().pickerStyle(.menu)
+            .accessibilityLabel("\(jobTitle(type)) 모델")
+            .accessibilityHint("이 작업에 사용할 모델을 선택합니다")
+            .worklogHelp("\(jobTitle(type)) 모델 선택 · 저장 후 다음 AI 작업부터 적용")
         }
-        .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func effortPicker(_ type: AIJobType) -> some View {
@@ -528,8 +635,11 @@ struct SettingsScreen: View {
                 }
             }
             .labelsHidden().pickerStyle(.menu)
+            .accessibilityLabel("\(jobTitle(type)) 사고 수준")
+            .accessibilityHint("이 작업에 사용할 추론 강도를 선택합니다")
+            .worklogHelp("\(jobTitle(type)) 사고 수준 선택 · 저장 후 다음 AI 작업부터 적용")
         }
-        .frame(minWidth: 150, maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var aiStatusSymbol: String {
@@ -548,8 +658,17 @@ struct SettingsScreen: View {
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("백업 위치: \(backups.backupLocationLabel)")
                 }
-                Text(backups.lastSuccessLabel).font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                Label {
+                    Text(backups.lastSuccessLabel)
+                        .foregroundStyle(WorkLogTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(mutedText)
+                        .accessibilityHidden(true)
+                }
+                .font(.callout)
+                .accessibilityLabel("백업 상태: \(backups.lastSuccessLabel)")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { backupActions(backups) }
                     VStack(alignment: .leading, spacing: 8) { backupActions(backups) }
@@ -564,6 +683,7 @@ struct SettingsScreen: View {
                 if let onOpenBackups {
                     Button("백업·복원 열기", action: onOpenBackups)
                         .worklogKeyboardActivation(onOpenBackups).focusable()
+                        .accessibilityHint("백업 화면에서 백업 위치와 복원 지점을 확인합니다")
                         .worklogHelp("백업 위치와 복원 지점 확인")
                 }
             }
@@ -575,10 +695,14 @@ struct SettingsScreen: View {
     @ViewBuilder private func backupActions(_ backups: BackupModel) -> some View {
         Button("지금 백업") { Task { await backups.create() } }
             .worklogKeyboardActivation { Task { await backups.create() } }.disabled(backups.isBusy)
-            .focusable().worklogHelp("현재 기록·설정과 암호화된 Secret을 백업")
+            .focusable()
+            .accessibilityHint("현재 기록·설정과 암호화된 Secret을 백업합니다")
+            .worklogHelp("현재 기록·설정과 암호화된 Secret을 백업")
         if let onOpenBackups {
             Button("복원…", action: onOpenBackups).worklogKeyboardActivation(onOpenBackups)
-                .disabled(backups.isBusy).focusable().worklogHelp("백업 화면에서 복원 지점 선택")
+                .disabled(backups.isBusy).focusable()
+                .accessibilityHint("백업 화면에서 복원 지점을 선택합니다")
+                .worklogHelp("백업 화면에서 복원 지점 선택")
         } else {
             hint("복원: 사이드바 → 백업")
         }
@@ -589,6 +713,7 @@ struct SettingsScreen: View {
             numberField("미사용 시 자동 잠금", value: $model.draft.secretIdleLockMinutes, unit: "분", range: "1~1440분")
             numberField("복사 후 클립보드 지우기", value: $model.draft.clipboardClearSeconds, unit: "초", range: "10~3600초")
             Divider()
+            hint("Secret은 제목·그룹·key·값·이전 버전·초안까지 기기 안의 암호화 보관함에만 저장되며 AI 요청·일반 검색·진단 로그·일반 기록 저장소에는 포함되지 않습니다.")
             hint("앱이 복사한 항목이 그대로 남아 있을 때만 클립보드를 지웁니다. 다른 앱의 클립보드 이력이나 사본은 지우지 못합니다.")
             hint("Secret의 key와 값은 저장할 때 앞뒤 공백·탭·개행을 제거합니다. 내부 문자열은 그대로 보존합니다.")
         }
@@ -600,8 +725,11 @@ struct SettingsScreen: View {
                 // The outer field supplies the visible label; keep the format inside the editor.
                 TextField("월요일 검토 알림", text: $model.draft.mondayReminderTime, prompt: Text("HH:mm"))
                     .labelsHidden()
-                    .textFieldStyle(.roundedBorder).frame(minWidth: 80, idealWidth: 100, maxWidth: 160)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 80, idealWidth: 100, maxWidth: 160, alignment: .leading)
                     .accessibilityLabel("월요일 검토 알림 시각, HH:mm")
+                    .accessibilityHint("24시간제 시:분 형식, 예: 09:00")
+                    .worklogHelp("24시간제 HH:mm · 업무 시간대 \(model.draft.timeZoneIdentifier) 기준")
             }
             hint("24시간제 시:분 형식입니다. 업무 시간대(\(model.draft.timeZoneIdentifier)) 기준입니다. 예: 09:00")
         }
@@ -609,25 +737,55 @@ struct SettingsScreen: View {
 
     private func numberField(_ title: String, value: Binding<Int>, unit: String, range: String) -> some View {
         field(title) {
-            HStack(spacing: 8) {
-                TextField(title, value: value, format: .number)
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder).frame(minWidth: 80, idealWidth: 100, maxWidth: 160)
-                    .accessibilityLabel("\(title), \(range)")
-                Text(unit).font(.callout)
-                Text(range).font(.caption).foregroundStyle(WorkLogTheme.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    numberInput(title, value: value, unit: unit, range: range)
+                    Text(unit).font(.callout).foregroundStyle(WorkLogTheme.text)
+                    Text(range).font(.caption).foregroundStyle(mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        numberInput(title, value: value, unit: unit, range: range)
+                        Text(unit).font(.callout).foregroundStyle(WorkLogTheme.text)
+                    }
+                    Text(range).font(.caption).foregroundStyle(mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
+    private func numberInput(_ title: String, value: Binding<Int>, unit: String, range: String) -> some View {
+        TextField(title, value: value, format: .number)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .frame(minWidth: 80, idealWidth: 100, maxWidth: 160, alignment: .leading)
+            .accessibilityLabel("\(title), \(range)")
+            .accessibilityHint("\(range) 범위의 숫자를 입력합니다")
+            .worklogHelp("\(title) · \(range)")
+    }
+
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        LabeledContent(title) {
-            content()
+        ViewThatFits(in: .horizontal) {
+            LabeledContent(title) {
+                content()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.callout)
+                    .foregroundStyle(WorkLogTheme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(WorkLogTheme.muted)
+        Text(text).font(.callout).foregroundStyle(mutedText)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
