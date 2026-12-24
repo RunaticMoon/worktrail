@@ -35,7 +35,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         XCTAssertEqual(body["messages"]?.arrayValue?.last?["content"]?.stringValue, input.payloadJSON)
         XCTAssertTrue(body["messages"]?.arrayValue?.first?["content"]?.stringValue?.contains("JSON") == true)
         XCTAssertNil(body["tools"])
-        XCTAssertNil(body["reasoning_effort"])
+        XCTAssertEqual(body["reasoning_effort"]?.stringValue, "low", "간단한 작업까지 기본값(high)으로 오래 추론하지 않는다")
         XCTAssertEqual(body["max_tokens"], .number(131_072), "기본 한도에서는 긴 보고서 JSON이 잘린다")
     }
     func testOutputLimitIsOnlySentToDeepSeek() async throws {
@@ -47,6 +47,74 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         let requests = await transport.requests
         let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(requests.first?.httpBody))
         XCTAssertNil(body["max_tokens"], "다른 서버는 자기 한도보다 큰 값을 거절한다")
+        XCTAssertNil(body["reasoning_effort"])
+    }
+    private func bodies(_ transport: FakeCompatibleTransport) async throws -> [JSONValue] {
+        try await transport.requests.map { try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap($0.httpBody)) }
+    }
+    func testDeepSeekEffortFollowsTheTaskUnlessTheUserChoseOne() async throws {
+        let settings = AIConnectionSettings(kind: .openAICompatible)
+        let credentials = FakeServiceCredentials()
+        try credentials.write("fake-key", account: settings.credentialAccount())
+        for (job, saved, expected) in [(AIJobType.performanceReport, nil, "high"), (.submissionWeekly, nil, "high"),
+                                       (.memoTaskSuggestions, nil, "low"), (.memoTaskSuggestions, "max", "max"),
+                                       (.performanceReport, "none", "none")] as [(AIJobType, String?, String)] {
+            let transport = FakeCompatibleTransport(responses: [try response()])
+            let provider = OpenAICompatibleProvider(settings: settings, credentials: credentials, transport: transport,
+                                                    profileResolver: { _ in AITaskProfile(effort: saved) })
+            var request = input; request.jobType = job
+            _ = try await provider.run(request)
+            let sent = try await bodies(transport)
+            XCTAssertEqual(sent.first?["reasoning_effort"]?.stringValue, expected, "\(job)")
+        }
+    }
+    func testCutOffAnswerFromAHostedDeepSeekModelIsAskedOnceWithALargerLimit() async throws {
+        func run(model: String, _ responses: [ChatGPTHTTPResponse]) async throws -> (Result<AIJobOutput, Error>, [JSONValue]) {
+            let settings = AIConnectionSettings(kind: .openAICompatible, baseURL: "https://ai.example.test/v1", model: model)
+            let credentials = FakeServiceCredentials()
+            try credentials.write("fake-key", account: settings.credentialAccount())
+            let transport = FakeCompatibleTransport(responses: responses)
+            let provider = OpenAICompatibleProvider(settings: settings, credentials: credentials, transport: transport, retryDelays: [0, 0])
+            let result: Result<AIJobOutput, Error>
+            do { result = .success(try await provider.run(input)) } catch { result = .failure(error) }
+            return (result, try await bodies(transport))
+        }
+        let cut = try response(content: "{", finish: "length")
+        let recovered = try await run(model: "deepseek-ai/DeepSeek-V4", [cut, try response()])
+        XCTAssertEqual(try recovered.0.get().rawJSON, #"{"query":"fixture"}"#)
+        XCTAssertEqual(recovered.1.map { $0["max_tokens"] }, [nil, .number(65_536)])
+        let refused = try await run(model: "deepseek-chat", [cut, ChatGPTHTTPResponse(status: 400, body: Data())])
+        XCTAssertThrowsError(try refused.0.get()) { XCTAssertEqual(($0 as? AIProviderError)?.errorClass, .outputInvalid) }
+        let other = try await run(model: "other-model", [cut, try response()])
+        XCTAssertThrowsError(try other.0.get())
+        XCTAssertEqual(other.1.count, 1)
+    }
+    func testDroppedConnectionIsRetriedButTimeoutIsNot() async throws {
+        func run(_ failure: AIErrorClass) async throws -> (Result<AIJobOutput, Error>, Int) {
+            let settings = AIConnectionSettings(kind: .openAICompatible)
+            let credentials = FakeServiceCredentials()
+            try credentials.write("fake-key", account: settings.credentialAccount())
+            let transport = FakeCompatibleTransport(responses: [try response()], failures: [AIProviderError(failure, "fixture")])
+            let provider = OpenAICompatibleProvider(settings: settings, credentials: credentials, transport: transport, retryDelays: [0, 0])
+            let result: Result<AIJobOutput, Error>
+            do { result = .success(try await provider.run(input)) } catch { result = .failure(error) }
+            return (result, await transport.requests.count)
+        }
+        let dropped = try await run(.network)
+        XCTAssertNoThrow(try dropped.0.get()); XCTAssertEqual(dropped.1, 2)
+        let timedOut = try await run(.timeout)
+        XCTAssertThrowsError(try timedOut.0.get()); XCTAssertEqual(timedOut.1, 1)
+    }
+    func testKeepAliveBlankLinesAndInlineReasoningDoNotBreakTheAnswer() async throws {
+        let settings = AIConnectionSettings(kind: .openAICompatible)
+        let credentials = FakeServiceCredentials()
+        try credentials.write("fake-key", account: settings.credentialAccount())
+        var padded = try response(content: "<think>{중간 생각}</think>\n```json\n{\"query\":\"fixture\"}\n```")
+        padded.body = Data("\n\n\n".utf8) + padded.body
+        let provider = OpenAICompatibleProvider(settings: settings, credentials: credentials,
+                                                transport: FakeCompatibleTransport(responses: [padded]))
+        let output = try await provider.run(input)
+        XCTAssertEqual(output.rawJSON, #"{"query":"fixture"}"#)
     }
     func testIncompleteOrNonJSONOutputIsRejected() async throws {
         for response in [try response(finish: "length"), try response(content: "not JSON"), try response(content: "[]")] {
@@ -164,9 +232,11 @@ final class FakeServiceCredentials: ServiceCredentialStore, @unchecked Sendable 
 private actor FakeCompatibleTransport: ChatGPTHTTPTransport {
     var responses: [ChatGPTHTTPResponse]
     private(set) var requests: [URLRequest] = []
-    init(responses: [ChatGPTHTTPResponse]) { self.responses = responses }
+    private var failures: [AIProviderError]
+    init(responses: [ChatGPTHTTPResponse], failures: [AIProviderError] = []) { self.responses = responses; self.failures = failures }
     func send(_ request: URLRequest) async throws -> ChatGPTHTTPResponse {
         requests.append(request)
+        if !failures.isEmpty { throw failures.removeFirst() }
         guard !responses.isEmpty else { throw AIProviderError(.network, "fixture exhausted") }
         return responses.removeFirst()
     }

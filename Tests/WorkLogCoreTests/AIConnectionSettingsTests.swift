@@ -55,6 +55,24 @@ final class AIConnectionSettingsTests: XCTestCase {
         let data = try Data(contentsOf: env.options.paths.dataRoot.appendingPathComponent(AIConnectionSettingsStore.fileName))
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("fake-sensitive-key"))
     }
+    @MainActor func testDeepSeekEffortCanBeChosenAndSavedWithoutAModelCatalog() async throws {
+        let root = root()
+        let env = try AppEnvironment.open(AppEnvironmentOptions(
+            paths: AppPaths(dataRoot: root.appendingPathComponent("data"), backupRoot: root.appendingPathComponent("backups")),
+            keyStore: InMemoryVaultKeyStore(), authenticator: MockDeviceAuthenticator(), pasteboard: InMemoryPasteboard(),
+            aiProvider: MockAIProvider(), clock: FixedClock(Date(timeIntervalSince1970: 1_800_000_000)), ids: SequentialIDGenerator()))
+        let model = SettingsModel(environment: env, credentialStore: FakeServiceCredentials())
+        model.useDeepSeekPreset()
+        XCTAssertEqual(model.effortOptions(for: .performanceReport).map(\.id), ["", "none", "low", "high", "max"])
+        XCTAssertEqual(model.effortOptions(for: .memoTaskSuggestions).first?.title, "자동 · 낮음")
+        XCTAssertEqual(model.effortOptions(for: .performanceReport).first?.title, "자동 · 높음")
+        model.setEffort("max", for: .performanceReport)
+        XCTAssertTrue(model.defaultProfileDescription(for: .performanceReport).contains("추론 최대"))
+        XCTAssertTrue(model.save(), "\(model.errors)")
+        XCTAssertEqual(SettingsModel(environment: env, credentialStore: FakeServiceCredentials()).effortSelection(for: .performanceReport), "max")
+        model.aiConnection.baseURL = "https://ai.example.test/v1"
+        XCTAssertEqual(model.effortOptions(for: .queryPlan).map(\.id), [""], "다른 서버의 지원 값은 추측하지 않는다")
+    }
     @MainActor func testSavingConnectionCancelsRunningProviderAndStartsNewWork() async throws {
         let root = root()
         let store = AIConnectionSettingsStore(dataRoot: root.appendingPathComponent("data"))

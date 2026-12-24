@@ -108,6 +108,7 @@ public struct AITaskProfiles: Codable, Equatable, Sendable {
         case "medium": return "보통"
         case "high": return "높음"
         case "xhigh": return "매우 높음"
+        case "max": return "최대"
         default: return value
         }
     }
