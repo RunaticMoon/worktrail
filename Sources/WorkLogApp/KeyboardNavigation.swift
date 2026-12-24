@@ -186,7 +186,6 @@ private struct WorkLogKeyboardActivation: ViewModifier {
 /// or unrelated while a task editor or nested editing sheet still composes text.
 /// Panels outside that chain never block task-editor actions.
 @MainActor func worklogMainWindowChainHasMarkedText() -> Bool {
-    if worklogHasMarkedText { return true }
     for main in NSApp.windows where main.accessibilityIdentifier() == AppController.mainWindowAccessibilityIdentifier {
         var window: NSWindow? = main
         while let current = window {

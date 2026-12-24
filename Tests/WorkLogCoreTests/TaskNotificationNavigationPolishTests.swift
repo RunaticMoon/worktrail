@@ -36,13 +36,18 @@ final class TaskNotificationNavigationPolishTests: XCTestCase {
         let editingSheets = try source("Sources/WorkLogApp/TaskEditingSheets.swift")
 
         XCTAssertTrue(keyboard.contains("@MainActor func worklogMainWindowChainHasMarkedText() -> Bool"))
-        XCTAssertTrue(keyboard.contains("if worklogHasMarkedText { return true }"),
-                      "키 창의 조합을 먼저 확인한다")
-        XCTAssertTrue(keyboard.contains("for main in NSApp.windows where main.accessibilityIdentifier() == AppController.mainWindowAccessibilityIdentifier"),
+        let chainProbe = try block(keyboard,
+                                   from: "@MainActor func worklogMainWindowChainHasMarkedText() -> Bool {",
+                                   to: "/// Shortcuts that must work")
+        XCTAssertFalse(chainProbe.contains("worklogHasMarkedText"),
+                       "메인 창 체인 밖의 키 창·패널 조합이 업무 편집 동작을 막으면 안 된다")
+        XCTAssertFalse(chainProbe.contains("NSApp.keyWindow"),
+                       "키 창 상태와 무관하게 메인 창과 첨부 시트 체인만 검사한다")
+        XCTAssertTrue(chainProbe.contains("for main in NSApp.windows where main.accessibilityIdentifier() == AppController.mainWindowAccessibilityIdentifier"),
                       "알림 활성화 중 keyWindow가 nil이어도 모든 메인 창을 확인한다")
-        XCTAssertTrue(keyboard.contains("while let current = window"))
-        XCTAssertTrue(keyboard.contains("(current.firstResponder as? NSTextInputClient)?.hasMarkedText() == true"))
-        XCTAssertTrue(keyboard.contains("window = current.attachedSheet"),
+        XCTAssertTrue(chainProbe.contains("while let current = window"))
+        XCTAssertTrue(chainProbe.contains("(current.firstResponder as? NSTextInputClient)?.hasMarkedText() == true"))
+        XCTAssertTrue(chainProbe.contains("window = current.attachedSheet"),
                       "업무 상세와 중첩 편집창을 포함한 첨부 시트 체인을 확인한다")
 
         let controllerProbe = try block(appController,
