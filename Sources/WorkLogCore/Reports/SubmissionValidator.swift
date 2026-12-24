@@ -51,7 +51,15 @@ public enum SubmissionValidator {
                         message: "itemId가 중복됩니다: \(item.itemId)", itemId: itemId))
                 }
 
-                if item.taskIds.isEmpty {
+                if item.taskIds.isEmpty, let issue = facts.issue(citedBy: item.evidenceIds) {
+                    // 업무 없이 수집한 GitHub·Jira 이슈 줄. 분류는 앱이 계산한 값이어야 한다.
+                    if issue.category != item.category {
+                        findings.append(ValidationFinding(
+                            severity: .error, code: "category_mismatch",
+                            message: "분류 불일치: \(issue.label)의 지난주 기준 분류는 \(issue.category?.koreanLabel ?? "없음")입니다.",
+                            itemId: itemId))
+                    }
+                } else if item.taskIds.isEmpty {
                     findings.append(ValidationFinding(
                         severity: .error, code: "missing_task", message: "업무가 지정되지 않았습니다.", itemId: itemId))
                 }
@@ -110,7 +118,7 @@ public enum SubmissionValidator {
 
                 // REP-T09(성과 리포트와 동일 규칙): 근거로 확인되지 않은 수치 → warning.
                 let citedTexts = item.evidenceIds.compactMap { sourceById[$0]?.text }.map(normalized)
-                for token in uniqueMatches(numberPattern, in: item.text) {
+                for token in uniqueMatches(numberPattern, in: facts.removingIssueLabels(from: item.text)) {
                     let needle = normalized(token)
                     if !citedTexts.contains(where: { $0.contains(needle) }) {
                         findings.append(ValidationFinding(
@@ -161,6 +169,14 @@ public enum SubmissionValidator {
                 findings.append(ValidationFinding(
                     severity: .warning, code: "missing_reportable",
                     message: "지난주 보고 대상 업무가 초안에 없습니다: \(task.title)", itemId: nil))
+            }
+        }
+
+        for issue in SubmissionComposer.unreportedIssues(facts) where issue.category != nil {
+            if !allItems.contains(where: { !Set($0.evidenceIds).isDisjoint(with: issue.evidenceIds) }) {
+                findings.append(ValidationFinding(
+                    severity: .warning, code: "missing_reportable",
+                    message: "지난주 GitHub·Jira 이슈가 초안에 없습니다: \(issue.text)", itemId: nil))
             }
         }
 

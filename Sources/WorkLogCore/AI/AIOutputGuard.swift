@@ -18,11 +18,12 @@ public struct AIOutputGuard: Sendable {
     }
 
     /// 위반이면 true. 빈 문자열 규칙은 무시.
-    public func containsSensitiveContent(_ text: String) -> Bool {
+    /// 입력에 이미 있는 낱말("access_token 갱신" 같은 PR 제목)은 유출이 아니다. 그때는 입력에 없던 값이 섞였는지만 본다.
+    public func containsSensitiveContent(_ text: String, input: String = "") -> Bool {
         for marker in markers where !marker.isEmpty {
-            if text.range(of: marker, options: .caseInsensitive) != nil {
-                return true
-            }
+            guard text.range(of: marker, options: .caseInsensitive) != nil else { continue }
+            if input.range(of: marker, options: .caseInsensitive) == nil
+                || SensitiveText.containsNewCredential(text, input: input) { return true }
         }
         for substring in blockedSubstrings where !substring.isEmpty {
             if text.contains(substring) {

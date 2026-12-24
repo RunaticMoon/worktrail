@@ -19,6 +19,7 @@ public final class ActivityIntegrationsModel {
     private var repo: WorkRepository?
     private let client: ActivityAPIClient
     private let automaticInterval: TimeInterval
+    private let digest: AgentSessionDigestService?
     /// Last attempt per connection in this process; the first pass after launch always collects.
     private var lastAttempts: [String: Date] = [:]
     private let onDiagnostic: @Sendable (DiagnosticEvent, DiagnosticLevel, [DiagnosticField: DiagnosticValue]) -> Void
@@ -27,10 +28,12 @@ public final class ActivityIntegrationsModel {
     public init(dataRoot: URL, repo: WorkRepository, credentials: any ServiceCredentialStore,
                 client: ActivityAPIClient = ActivityAPIClient(),
                 automaticInterval: TimeInterval = ActivityIntegrationsModel.automaticSyncInterval,
+                digest: AgentSessionDigestService? = nil,
                 onDiagnostic: @escaping @Sendable (DiagnosticEvent, DiagnosticLevel, [DiagnosticField: DiagnosticValue]) -> Void = { _, _, _ in }) {
         store = ActivityIntegrationSettingsStore(dataRoot: dataRoot)
         self.repo = repo; self.credentials = credentials; self.client = client
         self.automaticInterval = automaticInterval
+        self.digest = digest
         self.onDiagnostic = onDiagnostic
         load()
     }
@@ -145,12 +148,14 @@ public final class ActivityIntegrationsModel {
         if manual && isDirty { message = "수집 전에 설정을 저장하세요."; return }
         let now = repo.clock.now()
         let today = repo.calendar.workDate(of: now)
-        let connections = saved.connections.filter { connection in
-            guard connection.enabled else { return false }
-            let elapsed = lastAttempts[connection.credentialAccount].map { now.timeIntervalSince($0) }
+        func isDue(_ key: String) -> Bool {
+            let elapsed = lastAttempts[key].map { now.timeIntervalSince($0) }
             return manual || elapsed.map { $0 >= automaticInterval || $0 < 0 } ?? true
         }
-        guard !connections.isEmpty else {
+        let connections = saved.connections.filter { $0.enabled && isDue($0.credentialAccount) }
+        let tools = Set(saved.agentTools ?? [])
+        let digestsSessions = !tools.isEmpty && isDue(Self.agentSessionsKey)
+        guard !connections.isEmpty || digestsSessions else {
             if manual { message = "수집할 서비스를 켜고 설정을 저장하세요." }
             return
         }
@@ -182,7 +187,9 @@ public final class ActivityIntegrationsModel {
                 let earliest = repo.calendar.adding(days: -29, to: today)
                 let start = max(earliest, repo.calendar.adding(days: -7, to: last ?? today))
                 let range = DateRange(start: start, endExclusive: repo.calendar.adding(days: 1, to: today))
-                let response = try await client.fetch(connection: connection, token: token, range: range, calendar: repo.calendar)
+                let fetched = try await client.fetch(connection: connection, token: token, range: range, calendar: repo.calendar)
+                let response = try await client.addingDetails(to: fetched, connection: connection, token: token, range: range,
+                    calendar: repo.calendar, skipping: try repo.importedActivityIDsWithTitle(connection: connection))
                 try Task.checkCancellation()
                 let count = try repo.importActivities(response.activities, connection: connection)
                 if count > 0 { importedRanges.append(range) }
@@ -199,6 +206,10 @@ public final class ActivityIntegrationsModel {
                 results.append(safeMessage(error))
             }
         }
+        if digestsSessions, !Task.isCancelled {
+            lastAttempts[Self.agentSessionsKey] = repo.clock.now()
+            results.append(contentsOf: await digestAgentSessions(tools, manual: manual, importedRanges: &importedRanges))
+        }
         if let first = importedRanges.first {
             importGeneration += 1
             lastImportedRange = importedRanges.dropFirst().reduce(first) {
@@ -207,6 +218,26 @@ public final class ActivityIntegrationsModel {
         }
         if needsApproval { results.append(Self.keychainApprovalMessage) }
         if !results.isEmpty { message = results.joined(separator: "\n") }
+    }
+
+    private static let agentSessionsKey = "agent-sessions"
+
+    private func digestAgentSessions(_ tools: Set<AgentSessionTool>, manual: Bool,
+                                     importedRanges: inout [DateRange]) async -> [String] {
+        guard let digest else { return ["AI 세션을 정리하려면 설정에서 AI 기능을 켜세요."] }
+        do {
+            let result = try await digest.run(tools: tools, retry: manual)
+            if let range = result.importedRange { importedRanges.append(range) }
+            onDiagnostic(result.issues.isEmpty ? .operationSucceeded : .operationFailed,
+                         result.issues.isEmpty ? .info : .error, [.itemCount: .integer(result.recordCount)])
+            return ["\(ActivitySource.agent.title): 새 기록 \(result.recordCount)개"] + result.issues
+        } catch is CancellationError {
+            onDiagnostic(.operationFailed, .info, [.reason: .state(.cancelled)])
+            return []
+        } catch {
+            onDiagnostic(.operationFailed, .error, [.reason: .state(.failed)])
+            return ["AI 세션을 정리하지 못했습니다. 다음 수집에서 다시 시도합니다."]
+        }
     }
 
     /// Enabled saved connections whose tokens the app reads once in the foreground at launch.

@@ -264,6 +264,14 @@ enum UITestFixture: String {
                 display: .init(kind: .jiraWorklog, title: "작업 시간 정리", issueKey: "PROJECT-78",
                     durationSeconds: 90 * 60))
         ], connection: jira)
+        var agent = ActivityConnection(source: .agent)
+        agent.baseURL = "https://agent.example.invalid"
+        agent.account = "fixture-user"
+        _ = try environment.repo.importActivities((1...2).map { index in
+            ImportedActivity(id: "fixture-agent-\(index)", occurredAt: morning.addingTimeInterval(Double(45 + index * 5) * 60),
+                title: "fixture-folder-\(index): 재시도 처리 정리 \(index)", detail: detail, url: "",
+                display: .init(kind: .agentSession, repository: "fixture-folder-\(index)", title: "재시도 처리 정리 \(index)"))
+        }, connection: agent)
     }
 
     private func seedVault(in environment: AppEnvironment) async throws {

@@ -8,15 +8,16 @@ public enum SearchSourceType: String, Codable, Sendable, CaseIterable {
     case report
     case github
     case jira
+    case agent
 
     /// 출처별 검색 유형은 나누되 기존 원문·근거 식별자는 유지한다.
     public var canonicalSourceType: SearchSourceType {
-        switch self { case .github, .jira: return .memo; default: return self }
+        switch self { case .github, .jira, .agent: return .memo; default: return self }
     }
 
     public var recordReferenceKind: RecordReferenceKind {
         switch self {
-        case .memo, .github, .jira: return .memo
+        case .memo, .github, .jira, .agent: return .memo
         case .task: return .task
         case .activity: return .activity
         case .report: return .reportVersion
@@ -141,7 +142,7 @@ public final class SearchIndex: @unchecked Sendable {
             return
         }
         switch type {
-        case .memo, .github, .jira: try reindexMemo(id)
+        case .memo, .github, .jira, .agent: try reindexMemo(id)
         case .task: try reindexTask(id)
         case .activity: try reindexActivity(id)
         case .report: try reindexReport(id)
@@ -223,16 +224,17 @@ public final class SearchIndex: @unchecked Sendable {
     public func repairImportedActivityDocs() throws -> Int {
         let candidates = try db.queryV("""
             SELECT memo_id AS id FROM imported_activity
-            UNION SELECT source_id AS id FROM search_doc WHERE source_type IN (?, ?)
+            UNION SELECT source_id AS id FROM search_doc WHERE source_type IN (?, ?, ?)
             ORDER BY id
-            """, SearchSourceType.github.rawValue, SearchSourceType.jira.rawValue)
+            """, SearchSourceType.github.rawValue, SearchSourceType.jira.rawValue, SearchSourceType.agent.rawValue)
         var updates: [String] = []
         for candidate in candidates {
             guard let id = candidate.string("id") else { continue }
             let rows = try db.queryV("""
                 SELECT rowid, source_type, text, work_date FROM search_doc
-                WHERE source_id = ? AND source_type IN (?, ?, ?)
-                """, id, SearchSourceType.memo.rawValue, SearchSourceType.github.rawValue, SearchSourceType.jira.rawValue)
+                WHERE source_id = ? AND source_type IN (?, ?, ?, ?)
+                """, id, SearchSourceType.memo.rawValue, SearchSourceType.github.rawValue, SearchSourceType.jira.rawValue,
+                SearchSourceType.agent.rawValue)
             guard let memo = try repo.memo(id: id) else {
                 if !rows.isEmpty { updates.append(id) }
                 continue
@@ -271,7 +273,7 @@ public final class SearchIndex: @unchecked Sendable {
         try db.transaction {
             let memo = try repo.memo(id: id)  // deleted_at IS NULL만 반환
             let type = try memoSourceType(id)
-            for previousType in [SearchSourceType.memo, .github, .jira]
+            for previousType in [SearchSourceType.memo, .github, .jira, .agent]
                 where memo == nil || previousType != type {
                 try removeDoc(sourceType: previousType, sourceId: id)
             }
@@ -289,6 +291,7 @@ public final class SearchIndex: @unchecked Sendable {
         switch source {
         case "github": return .github
         case "jira": return .jira
+        case "agent": return .agent
         default: return .memo
         }
     }
@@ -462,7 +465,7 @@ public final class SearchIndex: @unchecked Sendable {
             filters.append("""
                 EXISTS (
                     SELECT 1 FROM project p WHERE p.id IN (\(placeholders)) AND (
-                        (d.source_type IN ('memo', 'github', 'jira') AND EXISTS (
+                        (d.source_type IN ('memo', 'github', 'jira', 'agent') AND EXISTS (
                             SELECT 1 FROM memo_project mp WHERE mp.memo_id = d.source_id AND mp.project_id = p.id))
                         OR (d.source_type = 'task' AND EXISTS (
                             SELECT 1 FROM task_project tp
@@ -483,7 +486,7 @@ public final class SearchIndex: @unchecked Sendable {
             filters.append("""
                 EXISTS (
                     SELECT 1 FROM tag t WHERE t.id IN (\(placeholders)) AND (
-                        (d.source_type IN ('memo', 'github', 'jira') AND EXISTS (
+                        (d.source_type IN ('memo', 'github', 'jira', 'agent') AND EXISTS (
                             SELECT 1 FROM memo_tag mt WHERE mt.memo_id = d.source_id AND mt.tag_id = t.id))
                         OR (d.source_type = 'task' AND EXISTS (
                             SELECT 1 FROM task_tag tt WHERE tt.task_id = d.source_id AND tt.tag_id = t.id))
@@ -616,7 +619,7 @@ public final class SearchIndex: @unchecked Sendable {
     private func projectNames(sourceType: SearchSourceType, sourceId: String,
                               taskId: String?) throws -> [String] {
         switch sourceType {
-        case .memo, .github, .jira:
+        case .memo, .github, .jira, .agent:
             return sortedUnique(try memoProjectNames(sourceId))
         case .task:
             return sortedUnique(try taskProjectNames(sourceId))

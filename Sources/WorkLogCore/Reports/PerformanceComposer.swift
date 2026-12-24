@@ -9,6 +9,10 @@ public enum PerformanceComposer {
 
     public static let commonHeading = "공통 업무"
     public static let otherHeading = "기타"
+    /// 업무·프로젝트에 연결되지 않은 GitHub·Jira 이슈
+    public static let issueHeading = "GitHub·Jira 이슈"
+    /// 업무에 연결되지 않은 AI 세션 기록
+    public static let agentHeading = "AI 도구로 진행한 작업"
     public static let noRecordText = "기록 없음"
 
     // MARK: - 제목
@@ -44,7 +48,7 @@ public enum PerformanceComposer {
     public static func compose(_ facts: ReportFacts) -> PerformanceDraft {
         let title = defaultTitle(for: facts)
 
-        if facts.tasks.isEmpty && facts.sources.isEmpty {
+        if facts.hasNoPerformanceItems {
             let item = PerformanceItem(itemId: "item-1", taskIds: [], projectIds: [],
                                        kind: .unknown, text: noRecordText, evidenceIds: [])
             let section = PerformanceSection(heading: noRecordText, projectIds: [], items: [item])
@@ -62,11 +66,18 @@ public enum PerformanceComposer {
         var single: [String: [PerformanceItem]] = [:]
         var commonItems: [PerformanceItem] = []
         var otherItems: [PerformanceItem] = []
+        var issueItems: [PerformanceItem] = []
+        var agentItems: [PerformanceItem] = []
+        let issues = facts.issues ?? []
+        let issueSourceIds = Set(issues.flatMap(\.evidenceIds))
         var missing: [MissingEvidence] = []
 
         for task in facts.tasks {
             let candidates = evidenceSources(for: task, facts: facts, accepted: accepted)
-            let evidence = candidates.map { item(for: $0, task: task) }
+            let linkedIssues = issues.filter { $0.taskIds.contains(task.id) }
+            // 여러 업무에 걸친 이슈는 첫 업무 아래에 한 번만 쓴다.
+            let evidence = linkedIssues.filter { $0.taskIds.first == task.id }.map { issueItem($0, facts: facts) }
+                + candidates.filter { !issueSourceIds.contains($0.id) }.map { item(for: $0, task: task) }
             let state = stateItem(for: task, facts: facts)
             let taskItems = [state] + evidence
 
@@ -80,8 +91,8 @@ public enum PerformanceComposer {
             }
 
             let activitySupplementCount = candidates.filter {
-                $0.kind == .activity || $0.kind == .supplement || $0.kind == .github || $0.kind == .jira
-            }.count
+                $0.kind == .activity || $0.kind == .supplement || $0.kind.isCollected
+            }.count + linkedIssues.count
             let supplementCount = candidates.filter { $0.kind == .supplement }.count
 
             if (task.statusAtCutoff == .inProgress || task.statusAtCutoff == .completed),
@@ -95,18 +106,28 @@ public enum PerformanceComposer {
             }
         }
 
-        // Task에 연결되지 않은 메모 근거 → 기타 섹션
-        for source in facts.sources where source.kind.usesMemoIdentity {
-            let memoId = stripMemoPrefix(source.id)
-            if accepted[memoId] != nil { continue }
-            if source.taskId == nil {
-                otherItems.append(PerformanceItem(itemId: "", taskIds: [], projectIds: source.projectIds,
-                                                  kind: kind(for: source.kind), text: text(for: source),
-                                                  evidenceIds: [source.id]))
+        // 업무에 연결되지 않은 이슈: 프로젝트를 알면 그 섹션, 아니면 GitHub·Jira 이슈 섹션
+        let reportedTaskIds = Set(facts.tasks.map(\.id))
+        for issue in issues where reportedTaskIds.isDisjoint(with: issue.taskIds) {
+            let item = issueItem(issue, facts: facts)
+            if issue.projectIds.count == 1, facts.project(issue.projectIds[0]) != nil {
+                single[issue.projectIds[0], default: []].append(item)
+            } else {
+                issueItems.append(item)
             }
         }
 
-        // 섹션 조립: 단일 프로젝트들 → 공통 업무 → 기타
+        // 이슈로 묶이지 않은 수집 기록. 업무에 연결하지 않은 메모는 개인 기록이므로 싣지 않는다.
+        for source in facts.sources where source.kind.isCollected && !issueSourceIds.contains(source.id) {
+            let memoId = stripMemoPrefix(source.id)
+            if accepted[memoId] != nil { continue }
+            let item = PerformanceItem(itemId: "", taskIds: [], projectIds: source.projectIds,
+                                       kind: kind(for: source.kind), text: text(for: source),
+                                       evidenceIds: [source.id])
+            if source.kind == .agent { agentItems.append(item) } else { issueItems.append(item) }
+        }
+
+        // 섹션 조립: 단일 프로젝트들 → 공통 업무 → GitHub·Jira 이슈 → AI 세션 → 기타
         var sections: [PerformanceSection] = []
         for project in facts.projects {
             if let items = single[project.id], !items.isEmpty {
@@ -118,6 +139,9 @@ public enum PerformanceComposer {
                 facts.tasks.contains { $0.projectIds.count >= 2 && $0.projectIds.contains(projectId) }
             }
             sections.append(PerformanceSection(heading: commonHeading, projectIds: union, items: commonItems))
+        }
+        for (heading, items) in [(issueHeading, issueItems), (agentHeading, agentItems)] where !items.isEmpty {
+            sections.append(PerformanceSection(heading: heading, projectIds: [], items: items))
         }
         if !otherItems.isEmpty {
             sections.append(PerformanceSection(heading: otherHeading, projectIds: [], items: otherItems))
@@ -165,6 +189,13 @@ public enum PerformanceComposer {
 
         return PerformanceItem(itemId: "", taskIds: [task.id], projectIds: task.projectIds,
                                kind: .state, text: text, evidenceIds: [])
+    }
+
+    /// 이슈 하나를 항목 하나로 쓴다. 이벤트마다 줄을 만들지 않고 근거로만 모두 남긴다.
+    static func issueItem(_ issue: FactIssue, facts: ReportFacts) -> PerformanceItem {
+        PerformanceItem(itemId: "", taskIds: issue.taskIds.filter { facts.task($0) != nil }, projectIds: issue.projectIds,
+                        kind: .activity, text: issue.detail.isEmpty ? issue.text : "\(issue.text) — \(issue.detail)",
+                        evidenceIds: issue.evidenceIds)
     }
 
     private static func evidenceSources(for task: FactTask, facts: ReportFacts,
@@ -227,7 +258,7 @@ public enum PerformanceComposer {
 
     private static func kind(for sourceKind: FactSourceKind) -> PerformanceItemKind {
         switch sourceKind {
-        case .activity, .github, .jira: return .activity
+        case .activity, .github, .jira, .agent: return .activity
         case .memo: return .discussion
         case .supplement: return .activity
         case .report: return .unknown

@@ -12,6 +12,7 @@ public enum AIJobType: String, Codable, Sendable, CaseIterable {
     case queryPlan = "query_plan"
     case groundedAnswer = "grounded_answer"
     case meetingSummary = "meeting_summary"
+    case sessionDigest = "session_digest"
 }
 
 /// AI에 보내는 일반 기록 입력. jobContext/facts/sources는 앱이 만든 JSON 문자열이다.

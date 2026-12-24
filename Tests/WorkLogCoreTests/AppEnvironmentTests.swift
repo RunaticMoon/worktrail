@@ -402,8 +402,9 @@ final class AppEnvironmentTests: XCTestCase {
         let today = env.calendar.workDate(of: now)
         let old = env.calendar.adding(days: -10, to: today)
         let recent = env.calendar.adding(days: -2, to: today)
-        _ = try env.tasks.captureMemo(body: "열흘 전 기록", workDate: old)
-        _ = try env.tasks.captureMemo(body: "이틀 전 기록", workDate: recent)
+        let task = try env.tasks.createTask(title: "기록한 업무", workDate: old)
+        _ = try env.tasks.addActivity(taskId: task.id, body: "열흘 전 기록", workDate: old)
+        _ = try env.tasks.addActivity(taskId: task.id, body: "이틀 전 기록", workDate: recent)
 
         _ = try await env.runStartupCatchUp()
 

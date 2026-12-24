@@ -36,6 +36,17 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         XCTAssertTrue(body["messages"]?.arrayValue?.first?["content"]?.stringValue?.contains("JSON") == true)
         XCTAssertNil(body["tools"])
         XCTAssertNil(body["reasoning_effort"])
+        XCTAssertEqual(body["max_tokens"], .number(131_072), "기본 한도에서는 긴 보고서 JSON이 잘린다")
+    }
+    func testOutputLimitIsOnlySentToDeepSeek() async throws {
+        let settings = AIConnectionSettings(kind: .openAICompatible, baseURL: "https://ai.example.test/v1", model: "fixture-model")
+        let credentials = FakeServiceCredentials()
+        try credentials.write("fake-key", account: settings.credentialAccount())
+        let transport = FakeCompatibleTransport(responses: [try response()])
+        _ = try await OpenAICompatibleProvider(settings: settings, credentials: credentials, transport: transport).run(input)
+        let requests = await transport.requests
+        let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(requests.first?.httpBody))
+        XCTAssertNil(body["max_tokens"], "다른 서버는 자기 한도보다 큰 값을 거절한다")
     }
     func testIncompleteOrNonJSONOutputIsRejected() async throws {
         for response in [try response(finish: "length"), try response(content: "not JSON"), try response(content: "[]")] {
@@ -68,6 +79,11 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         let exhausted = try await run([failed(502), failed(503), failed(504), try response()])
         XCTAssertThrowsError(try exhausted.0.get()) { XCTAssertEqual(($0 as? AIProviderError)?.errorClass, .network) }
         XCTAssertEqual(exhausted.1, 3)
+        for reason in ["insufficient_system_resource", "aborted"] {
+            let interrupted = try await run([try response(content: "", finish: reason), try response()])
+            XCTAssertEqual(try interrupted.0.get().rawJSON, #"{"query":"fixture"}"#)
+            XCTAssertEqual(interrupted.1, 2, "\(reason)는 일시적인 중단이다")
+        }
         for status in [401, 402, 429] {
             let result = try await run([failed(status), try response()])
             XCTAssertThrowsError(try result.0.get())

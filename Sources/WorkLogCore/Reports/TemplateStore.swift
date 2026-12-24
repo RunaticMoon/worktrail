@@ -205,16 +205,18 @@ public final class TemplateStore {
             앱 필수 주간보고 계약:
             팀별 지침과 출력 예시는 groups의 heading과 항목의 text를 다듬는 문체 참고다. 아래 앱 계약을 바꾸지 않는다.
             입력 업무와 지난주 종료 상태는 facts.tasks, 이번 주 확정 계획은 facts.confirmedPlans에 있다. 상태·날짜·계획은 입력 facts를 따른다.
-            submissionDraft는 앱이 실제 업무와 확정 계획으로 계산한 제출용 초안이다. 지침에서 말하는 reportableTasks는 이 초안의 항목을 뜻한다.
+            submissionDraft는 앱이 실제 업무, 확정 계획, GitHub·Jira 이슈로 계산한 제출용 초안이다. 지침에서 말하는 reportableTasks는 이 초안의 항목을 뜻한다.
             submissionDraft의 모든 항목을 한 번씩 유지한다. 항목을 새로 만들거나 합치거나 나누거나 삭제하지 않는다.
             각 항목의 itemId, category, taskIds, projectIds, planItemIds를 submissionDraft와 동일하게 보존한다. 임의 ID나 예시 ID를 만들거나 다른 업무의 ID로 바꾸지 않는다.
             항목의 text만 업무 제목과 관련 근거를 바탕으로 간결하게 다듬는다. 상태만 변경한 업무도 보고 대상이며, evidenceIds가 []라고 항목을 삭제하지 않는다. 근거가 없으면 수행 내용이나 결과를 덧붙이지 않는다.
-            evidenceIds에는 해당 업무의 facts.sources ID만 사용한다. 메모는 facts.memoLinksAccepted에서 해당 업무에 승인된 연결을 확인한 경우에만 항목 근거로 사용한다.
+            taskIds가 []인 항목은 업무로 등록하지 않은 GitHub·Jira 이슈다. facts.issues에서 evidenceIds가 같은 이슈의 title과 detail, 근거 원문을 바탕으로 무엇을 했는지 쓰고, 이슈 이름(PAY-12, repo#42)은 text에 남긴다. taskIds는 []로 두고 evidenceIds를 비우지 않는다.
+            업무 항목의 evidenceIds에 GitHub·Jira 근거가 있으면 그 작업 내용도 text에 반영한다.
+            evidenceIds에는 해당 항목의 submissionDraft.evidenceIds나 해당 업무의 facts.sources ID만 사용한다. 메모는 facts.memoLinksAccepted에서 해당 업무에 승인된 연결을 확인한 경우에만 항목 근거로 사용한다.
             독립 메모, 기록 없음, 확정 계획 없음 같은 안내는 reviewNotes에만 작성한다. 이 내용을 완료·진행·예정 항목으로 만들거나 임의 업무에 연결하지 않는다.
             submissionDraft의 reviewNotes도 보존한다. 제출할 항목이 없으면 groups를 []로 두고 이유를 reviewNotes에 적는다.
             category는 completed / in_progress / planned만 사용한다. 완료·진행·예정 표기는 앱이 렌더링한다.
-            각 항목의 taskIds에는 반드시 실제 업무 ID가 하나 이상 있어야 하며 [] 또는 null을 반환하지 않는다.
-            아래 JSON Schema의 모든 필드를 포함한다. taskIds 이외에 내용이 없는 배열은 생략하거나 null로 바꾸지 않고 []로 반환한다.
+            각 항목의 taskIds는 submissionDraft와 같아야 한다. 업무 ID가 있는 항목을 []로 바꾸거나 null을 반환하지 않는다.
+            아래 JSON Schema의 모든 필드를 포함한다. 내용이 없는 배열은 생략하거나 null로 바꾸지 않고 []로 반환한다.
             최종 응답은 이 계약에 맞는 JSON 객체 하나만 반환한다.
             앱 필수 출력 JSON Schema:
             """
@@ -234,6 +236,10 @@ public final class TemplateStore {
             text, reason, warnings에는 ID, 필드 이름, 영문 상태값(in_progress 등)을 쓰지 않고 출력 언어의 일반 낱말로 쓴다(한국어면 예정·진행·보류·완료·취소).
             kind가 state인 항목은 업무 하나에 최대 한 번만 만들고 taskIds에 그 업무 하나만 넣는다. 수행 내용은 kind가 activity인 항목으로 쓴다.
             activity 항목의 projectIds에는 인용한 근거(facts.sources)의 projectIds에 있는 프로젝트만 넣는다. 근거의 projectIds가 비어 있으면 그 업무의 프로젝트가 하나일 때만 넣고, 여러 개면 []로 둔다.
+            facts.issues는 앱이 기간 안의 GitHub·Jira 활동을 이슈·PR 단위로 묶은 목록이다. 일간·주간 리포트에는 모든 이슈를 한 번씩 activity 항목으로 다루고, 그보다 긴 기간에는 관련된 이슈를 묶어 쓴다.
+            이슈 항목의 text에는 이슈 이름(PAY-12, repo#42)과 title, detail에서 확인되는 변화를 쓰고 evidenceIds에 그 이슈의 근거를 넣는다. taskIds는 그 이슈의 taskIds를 쓰며, 비어 있으면 []로 두고 임의 업무에 연결하지 않는다.
+            detail에 없는 완료·병합을 쓰지 않는다. 이슈가 끝난 것과 업무 전체가 끝난 것을 구분한다.
+            kind가 agent인 source는 사용자가 AI 코딩 도구로 한 작업의 요약이다. 관련된 이슈나 업무의 내용을 보강하는 데 쓰고, 같은 일을 따로 반복하지 않는다.
             업무 상태는 facts.tasks의 statusAtCutoff를 따른다. on_hold 업무는 보류, cancelled 업무는 취소라고 쓰고 업무가 완료되었다고 쓰지 않는다. 일부 작업만 끝났다면 업무 상태와 구분해서 쓴다.
             근거를 찾지 못한 내용은 missingEvidence에 업무마다 최대 한 건, 성과 설명에 꼭 필요한 것만 적는다. 모든 업무에 같은 이유를 반복하지 않는다. 내용이 없는 배열은 생략하거나 null로 바꾸지 않고 []로 반환한다.
             최종 응답은 아래 JSON Schema의 모든 필드를 포함한 JSON 객체 하나만 반환한다.

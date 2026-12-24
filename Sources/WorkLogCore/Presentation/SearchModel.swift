@@ -205,6 +205,7 @@ public extension SearchSourceType {
         case .report: return "리포트"
         case .github: return "GitHub"
         case .jira: return "Jira"
+        case .agent: return "AI 세션"
         }
     }
 
@@ -216,6 +217,7 @@ public extension SearchSourceType {
         case .report: return "doc.text"
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .jira: return "ticket"
+        case .agent: return "terminal"
         }
     }
 }

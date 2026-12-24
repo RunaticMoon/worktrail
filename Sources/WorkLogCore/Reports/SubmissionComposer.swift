@@ -51,10 +51,18 @@ public enum SubmissionComposer {
         }
     }
 
+    /// 업무 줄로 이미 보고하는 이슈를 뺀 나머지. 보류·취소처럼 업무 줄이 없는 업무의 이슈는 남는다.
+    static func unreportedIssues(_ facts: ReportFacts) -> [FactIssue] {
+        let reported = Set(facts.tasks.filter { expectedPastCategory(for: $0) != nil }.map(\.id))
+        return (facts.issues ?? []).filter { reported.isDisjoint(with: $0.taskIds) }
+    }
+
     // MARK: - 결정적 초안
 
-    public static func compose(_ facts: ReportFacts) -> SubmissionDraft {
+    /// `excludedMemoCount`는 facts에서 미리 뺀, 업무에 연결하지 않은 메모 수. 빈 보고서의 이유를 알릴 때 쓴다.
+    public static func compose(_ facts: ReportFacts, excludedMemoCount: Int = 0) -> SubmissionDraft {
         let sourceIds = facts.sourceIds
+        let issues = facts.issues ?? []
         var lines: [SubmissionLine] = []
         var reviewNotes: [String] = []
         var warnings: [String] = []
@@ -78,7 +86,9 @@ public enum SubmissionComposer {
                     text += " — " + notations.joined(separator: ", ")
                 }
             }
-            let evidence = task.activitySourceIds.filter { sourceIds.contains($0) }
+            // 연결된 GitHub·Jira 이슈는 업무 줄의 근거로 합쳐 같은 일을 두 줄로 쓰지 않는다.
+            let evidence = orderedUnion(task.activitySourceIds.filter { sourceIds.contains($0) }
+                + issues.filter { $0.taskIds.contains(task.id) }.flatMap(\.evidenceIds))
             lines.append(SubmissionLine(
                 category: category,
                 text: text,
@@ -89,6 +99,15 @@ public enum SubmissionComposer {
                 groupKey: groupKey(forProjectIds: task.projectIds, facts: facts),
                 order: index
             ))
+        }
+
+        // 2-1. 업무 줄에 합쳐지지 않은 GitHub·Jira 이슈는 이슈마다 1줄. 업무를 만들거나 상태를 바꾸지 않는다.
+        for (index, issue) in unreportedIssues(facts).enumerated() {
+            guard let category = issue.category else { continue }
+            lines.append(SubmissionLine(
+                category: category, text: issue.text, taskIds: [], projectIds: issue.projectIds, planItemIds: [],
+                evidenceIds: issue.evidenceIds, groupKey: groupKey(forProjectIds: issue.projectIds, facts: facts),
+                order: facts.tasks.count + index))
         }
 
         // 3. reviewNotes: 보류·취소는 세 표기 중 하나로 거짓 변환하지 않는다.
@@ -103,6 +122,18 @@ public enum SubmissionComposer {
                 reviewNotes.append("상태 확인: \(task.title) — 지난주 진행 기록이 있지만 그 전에 완료한 업무라 실적에서 제외했습니다. 다시 진행했다면 재개일을 기록하세요.")
             default: break
             }
+        }
+
+        for issue in issues where issue.category == .completed {
+            for task in facts.tasks where issue.taskIds.contains(task.id) && expectedPastCategory(for: task) == .inProgress {
+                reviewNotes.append("상태 확인: \(task.title) — 연결된 \(issue.label)은 완료되었지만 업무 상태는 완료가 아닙니다. 끝난 업무라면 완료로 바꾸세요.")
+            }
+        }
+        let undecided = unreportedIssues(facts).filter { $0.category == nil }
+        if !undecided.isEmpty {
+            let names = undecided.prefix(10).map { "\($0.text) — \($0.detail)" }.joined(separator: "; ")
+            let rest = undecided.count > 10 ? " 외 \(undecided.count - 10)건" : ""
+            reviewNotes.append("이슈 확인: 등록·리뷰·내용 변경만 있어 실적 줄에 넣지 않았습니다. \(names)\(rest)")
         }
 
         // 4. 예정 줄: confirmedPlans만 사용, 같은 taskId는 한 줄로 합친다.
@@ -199,7 +230,7 @@ public enum SubmissionComposer {
         if groups.isEmpty {
             warnings.append("이 기간에는 주간보고에 넣을 완료·진행 업무나 확정 계획이 없습니다. 보고 주와 업무 상태, 이번 주 계획 확정 여부를 확인하세요.")
             let linkedMemoIds = Set(facts.memoLinksAccepted.map { FactSource.memoId($0.memoId) })
-            if facts.sources.contains(where: { $0.kind.usesMemoIdentity && !linkedMemoIds.contains($0.id) }) {
+            if excludedMemoCount > 0 || facts.sources.contains(where: { $0.kind == .memo && !linkedMemoIds.contains($0.id) }) {
                 warnings.append("업무에 연결되지 않은 메모는 제출용 업무로 자동 변환하지 않습니다. 메모 내용을 보고하려면 업무를 만들거나 연결하고 상태·계획을 확인하세요.")
             }
         }

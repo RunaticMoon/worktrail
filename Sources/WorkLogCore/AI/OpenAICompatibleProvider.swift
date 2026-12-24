@@ -77,6 +77,9 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
             "response_format": .object(["type": .string("json_object")])
         ]
         if let effort = profile.effort { body["reasoning_effort"] = .string(effort) }
+        // DeepSeek stops at 8K (64K while thinking) output tokens unless told otherwise, which cuts
+        // long reports in the middle of the JSON. Other servers reject limits above their own.
+        if try settings.endpoint().host?.lowercased() == "api.deepseek.com" { body["max_tokens"] = .number(131_072) }
         var request = try authorizedRequest(path: "chat/completions")
         request.httpMethod = "POST"; request.timeoutInterval = 600
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -105,14 +108,15 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
         return AIJobOutput(rawJSON: content, model: object["model"]?.stringValue ?? model,
                            providerRef: object["id"]?.stringValue)
     }
-    /// 서버 과부하·교체와, DeepSeek JSON 모드가 JSON이 아닌 출력을 공백으로 바꿔 보내는 경우.
+    /// 서버 과부하·교체(DeepSeek은 200 응답의 finish_reason으로도 알린다)와, DeepSeek JSON 모드가 JSON이 아닌 출력을 공백으로 바꿔 보내는 경우.
     /// 한도·잔액·인증 오류는 다시 보내지 않는다.
     static func isTransient(_ response: ChatGPTHTTPResponse) -> Bool {
         if [500, 502, 503, 504].contains(response.status) { return true }
         guard response.status == 200,
               let choice = (try? JSONDecoder().decode(JSONValue.self, from: response.body))?["choices"]?.arrayValue?.first,
-              choice["finish_reason"]?.stringValue == "stop",
-              let content = choice["message"]?["content"]?.stringValue else { return false }
+              let reason = choice["finish_reason"]?.stringValue else { return false }
+        if ["insufficient_system_resource", "aborted"].contains(reason) { return true }
+        guard reason == "stop", let content = choice["message"]?["content"]?.stringValue else { return false }
         return content.allSatisfy(\.isWhitespace)
     }
     /// JSON 모드를 지원하지 않는 호환 서버가 붙이는 코드 펜스만 벗긴다.

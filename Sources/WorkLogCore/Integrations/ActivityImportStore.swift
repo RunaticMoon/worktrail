@@ -24,6 +24,28 @@ public enum ActivityImportSchema {
     ALTER TABLE imported_activity ADD COLUMN display_json TEXT;
     CREATE INDEX imported_activity_memo ON imported_activity(memo_id);
     """
+
+    /// Session digests share the imported-record identity; SQLite cannot widen a CHECK in place.
+    public static let v15 = """
+    CREATE TABLE imported_activity_v15 (
+        connection_key TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('github','jira','agent')),
+        memo_id TEXT NOT NULL REFERENCES memo(id),
+        occurred_at TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        display_json TEXT,
+        PRIMARY KEY (connection_key, external_id)
+    );
+    INSERT INTO imported_activity_v15
+        (connection_key, external_id, source, memo_id, occurred_at, fetched_at, source_url, display_json)
+        SELECT connection_key, external_id, source, memo_id, occurred_at, fetched_at, source_url, display_json
+        FROM imported_activity;
+    DROP TABLE imported_activity;
+    ALTER TABLE imported_activity_v15 RENAME TO imported_activity;
+    CREATE INDEX imported_activity_memo ON imported_activity(memo_id);
+    """
 }
 
 public struct ImportedActivity: Equatable, Sendable {
@@ -60,6 +82,9 @@ public struct ImportedActivityRecord: Codable, Hashable, Sendable, Identifiable 
 public struct ActivityFetchResult: Sendable {
     public var activities: [ImportedActivity]
     public var warnings: [String]
+    /// Commit range of pushes whose messages the event list left out, by event ID.
+    var pushes: [String: PushRange] = [:]
+    struct PushRange: Sendable { let before: String?; let head: String }
     public init(activities: [ImportedActivity], warnings: [String] = []) {
         self.activities = activities; self.warnings = warnings
     }
@@ -74,14 +99,19 @@ extension WorkRepository {
             var count = 0
             for event in activities {
                 let displayJSON = try event.display.map { String(decoding: try StableJSON.encode($0), as: UTF8.self) }
-                if let previous = try db.queryOneV("SELECT memo_id FROM imported_activity WHERE connection_key = ? AND external_id = ?",
+                if let previous = try db.queryOneV("SELECT memo_id, display_json FROM imported_activity WHERE connection_key = ? AND external_id = ?",
                                                   key, event.id) {
                     // Older imports gain API metadata without overwriting edited text or restoring trash.
                     // Periodic syncs re-fetch an overlap window, so only reindex rows that changed.
-                    if let displayJSON,
-                       try db.runV("UPDATE imported_activity SET display_json = ? WHERE connection_key = ? AND external_id = ? AND display_json IS NULL",
-                                   displayJSON, key, event.id) > 0,
-                       let id = previous.string("memo_id") { onSourceChanged?("memo", id) }
+                    guard let displayJSON, let display = event.display else { continue }
+                    let previousJSON = previous.string("display_json")
+                    let updated = try previousJSON
+                        .flatMap { try? StableJSON.decode(ActivityDisplayMetadata.self, from: $0) }
+                        .map { try StableJSON.string($0.enriched(with: display)) } ?? displayJSON
+                    guard updated != previousJSON else { continue }
+                    try db.runV("UPDATE imported_activity SET display_json = ? WHERE connection_key = ? AND external_id = ?",
+                                updated, key, event.id)
+                    if let id = previous.string("memo_id") { onSourceChanged?("memo", id) }
                     continue
                 }
                 let body = "[\(connection.source.title)] \(event.title)\n\(event.detail)\n\(event.url)"
@@ -97,6 +127,18 @@ extension WorkRepository {
             }
             return count
         }
+    }
+
+    /// Events whose pull request or commit title is already stored, so a sync does not look them up again.
+    public func importedActivityIDsWithTitle(connection: ActivityConnection) throws -> Set<String> {
+        let key = try activityImportKey(connection)
+        return Set(try db.queryV("SELECT external_id, display_json FROM imported_activity WHERE connection_key = ? AND display_json IS NOT NULL", key)
+            .compactMap { row in
+                guard let json = row.string("display_json"),
+                      let display = try? StableJSON.decode(ActivityDisplayMetadata.self, from: json),
+                      display.title != nil else { return nil }
+                return row.string("external_id")
+            })
     }
 
     public func importedActivityRecord(id: String) throws -> ImportedActivityRecord? {

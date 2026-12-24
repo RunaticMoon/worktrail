@@ -142,7 +142,7 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
         XCTAssertEqual(h.server.messages(withMethod: "turn/start").count, 1)
     }
 
-    func testStandaloneMemoRemainsContextWithoutCreatingSubmissionSeedItem() async throws {
+    func testStandaloneMemoIsKeptOutOfTheRequestAndReport() async throws {
         let workDate = WorkDate("2026-09-30")!
         let memoBody = "독립 메모: 다음 회의에서 배포 일정 논의"
         var taskId = ""
@@ -159,9 +159,10 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
                                                             useAI: true)
 
         let payload = try requestedPayload(h)
-        let memo = try XCTUnwrap(payload.facts.sources.first { $0.id == FactSource.memoId(memoId) })
-        XCTAssertEqual(memo.text, memoBody)
-        XCTAssertNil(memo.taskId)
+        XCTAssertFalse(payload.facts.sources.contains { $0.id == FactSource.memoId(memoId) },
+                       "업무에 연결하지 않은 메모는 AI에 보내지 않는다")
+        XCTAssertTrue(result.facts.sources.contains { $0.id == FactSource.memoId(memoId) },
+                      "원본 변경 감지용 사본에는 남는다")
         let items = payload.submissionDraft.groups.flatMap(\.items)
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(items.first?.taskIds, [taskId])
@@ -255,7 +256,7 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
         let workDate = WorkDate("2026-09-30")!
         for expectedCode in ["ai_submission_binding_mismatch", "ai_submission_unrelated_evidence"] {
             var taskIds: [String] = []
-            var memoSourceId = ""
+            var otherSourceId = ""
             let h = try makeHarness(seed: { repo in
                 let tasks = TaskService(repo: repo)
                 for title in ["배포 점검", "운영 문서 정리"] {
@@ -263,8 +264,9 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
                     try tasks.changeTaskStatus(taskId: task.id, kind: .started, workDate: workDate)
                     taskIds.append(task.id)
                 }
-                let memo = try tasks.captureMemo(body: "업무와 연결하지 않은 회의 메모", workDate: workDate)
-                memoSourceId = FactSource.memoId(memo.id)
+                let held = try tasks.createTask(title: "보고하지 않는 보류 업무", initialStatus: .onHold, workDate: workDate)
+                let activity = try tasks.addActivity(taskId: held.id, body: "다른 업무의 기록", workDate: workDate)
+                otherSourceId = FactSource.activityId(activity.id)
             }, output: { validDraft in
                 var forged = validDraft
                 if expectedCode == "ai_submission_binding_mismatch" {
@@ -273,7 +275,7 @@ final class SubmissionGenerationRegressionTests: XCTestCase {
                     })
                     forged.groups[0].items[0].taskIds = [otherTask]
                 } else {
-                    forged.groups[0].items[0].evidenceIds = [memoSourceId]
+                    forged.groups[0].items[0].evidenceIds = [otherSourceId]
                 }
                 return try StableJSON.string(forged)
             })

@@ -1,8 +1,9 @@
 import Foundation
 
 public enum ActivityDisplayKind: String, Codable, Sendable {
-    case githubPush, githubPullRequest, githubReview
+    case githubPush, githubPullRequest, githubReview, githubIssue
     case jiraCreated, jiraTransition, jiraUpdated, jiraWorklog
+    case agentSession
     case unknown
 }
 
@@ -21,15 +22,35 @@ public struct ActivityDisplayMetadata: Codable, Hashable, Sendable {
     public var statusTo: String?
     public var durationSeconds: Int?
     public var changedFields: [String]
+    /// Jira's own category of `statusTo` (new / indeterminate / done). Status names are workflow-specific.
+    public var statusCategory: String?
+    /// false when the pull request belongs to someone else (a review or a merge on their behalf).
+    public var authoredByMe: Bool?
 
     public init(kind: ActivityDisplayKind, repository: String? = nil, title: String? = nil,
                 number: Int? = nil, action: String? = nil, branch: String? = nil,
                 commitCount: Int? = nil, issueKey: String? = nil, statusFrom: String? = nil,
-                statusTo: String? = nil, durationSeconds: Int? = nil, changedFields: [String] = []) {
+                statusTo: String? = nil, durationSeconds: Int? = nil, changedFields: [String] = [],
+                statusCategory: String? = nil, authoredByMe: Bool? = nil) {
         self.kind = kind; self.repository = repository; self.title = title; self.number = number
         self.action = action; self.branch = branch; self.commitCount = commitCount
         self.issueKey = issueKey; self.statusFrom = statusFrom; self.statusTo = statusTo
         self.durationSeconds = durationSeconds; self.changedFields = changedFields
+        self.statusCategory = statusCategory; self.authoredByMe = authoredByMe
+    }
+
+    /// Adds facts a later lookup returned. Known values never change, except that a merge the
+    /// sparse event only described as "closed" is recorded as a merge.
+    func enriched(with other: Self) -> Self {
+        guard kind == other.kind else { return self }
+        var result = self
+        result.title = title ?? other.title
+        result.branch = branch ?? other.branch
+        result.commitCount = commitCount ?? other.commitCount
+        result.statusCategory = statusCategory ?? other.statusCategory
+        result.authoredByMe = authoredByMe ?? other.authoredByMe
+        if action == "closed", other.action == "merged" { result.action = "merged" }
+        return result
     }
 
     /// Recognizes only the old importer's exact envelope and source-specific detail format.
@@ -45,6 +66,7 @@ public struct ActivityDisplayMetadata: Codable, Hashable, Sendable {
         switch source {
         case .github: return legacyGitHub(header: lines[0], details: details, path: endpoint.path)
         case .jira: return legacyJira(header: lines[0], details: details, path: endpoint.path)
+        case .agent: return .init(kind: .unknown)
         }
     }
 

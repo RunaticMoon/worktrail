@@ -442,7 +442,8 @@ final class ScheduledReportReevaluationTests: XCTestCase {
         let env = try makeEnv(now: now, aiProvider: provider)
         let today = env.calendar.workDate(of: now)
         let dayBefore = env.calendar.adding(days: -1, to: today)
-        _ = try env.tasks.captureMemo(body: "어제 기록", workDate: dayBefore)
+        let task = try env.tasks.createTask(title: "기록한 업무", workDate: dayBefore)
+        _ = try env.tasks.addActivity(taskId: task.id, body: "어제 기록", workDate: dayBefore)
         _ = try await env.runStartupCatchUp()
 
         let tenDaysAgo = env.calendar.adding(days: -10, to: today)

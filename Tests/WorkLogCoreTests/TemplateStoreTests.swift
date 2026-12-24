@@ -265,12 +265,13 @@ final class TemplateStoreTests: XCTestCase {
             XCTAssertTrue(runtime.contains("evidenceIds가 []라고 항목을 삭제하지 않는다"))
             XCTAssertTrue(runtime.contains("facts.memoLinksAccepted"))
             XCTAssertTrue(runtime.contains("독립 메모, 기록 없음, 확정 계획 없음 같은 안내는 reviewNotes에만"))
-            XCTAssertTrue(runtime.contains("taskIds에는 반드시 실제 업무 ID가 하나 이상"))
+            XCTAssertTrue(runtime.contains("각 항목의 taskIds는 submissionDraft와 같아야 한다"))
+            XCTAssertTrue(runtime.contains("taskIds가 []인 항목은 업무로 등록하지 않은 GitHub·Jira 이슈다"))
             XCTAssertTrue(runtime.contains("항목을 새로 만들거나 합치거나 나누거나 삭제하지 않는다"))
             let schemaText = try XCTUnwrap(runtime.components(separatedBy: "앱 필수 출력 JSON Schema:\n").last)
             let schema = try JSONDecoder().decode(JSONValue.self, from: Data(schemaText.utf8))
             let itemSchema = schema["properties"]?["groups"]?["items"]?["properties"]?["items"]?["items"]
-            XCTAssertEqual(itemSchema?["properties"]?["taskIds"]?["minItems"], .number(1))
+            XCTAssertEqual(itemSchema?["properties"]?["taskIds"]?["type"], .string("array"))
             XCTAssertEqual(try store.version(id: version.id), version)
         }
 

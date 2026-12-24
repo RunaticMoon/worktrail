@@ -102,6 +102,7 @@ public extension FactSourceKind {
         case .report: return "이전 리포트"
         case .github: return "GitHub"
         case .jira: return "Jira"
+        case .agent: return "AI 세션"
         }
     }
 }

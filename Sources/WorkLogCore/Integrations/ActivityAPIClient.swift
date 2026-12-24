@@ -14,6 +14,7 @@ public struct ActivityAPIClient: Sendable {
               !token.contains(where: { $0.isNewline }) else {
             throw WorkLogError.validation("\(connection.source.title) API 토큰을 설정하세요.")
         }
+        if connection.source == .agent { throw WorkLogError.validation("AI 작업 세션은 서버에서 가져오지 않습니다.") }
         if connection.source == .github {
             return try await github(connection, token: token, range: range, calendar: calendar)
         }
@@ -81,6 +82,9 @@ public struct ActivityAPIClient: Sendable {
                     let detail = (["\(ref) · push"] + commits.map { String($0.message.prefix(500)) }).joined(separator: "\n")
                     let url = event.payload.head.map { web.appendingPathComponent("commit").appendingPathComponent($0) } ?? web
                     let count = event.payload.size.flatMap { $0 >= 0 ? $0 : nil }
+                    if commits.isEmpty, let head = event.payload.head {
+                        result.pushes[event.id] = .init(before: event.payload.before, head: head)
+                    }
                     activity = .init(id: event.id, occurredAt: instant, title: "\(event.repo.name) push", detail: detail,
                         url: url.absoluteString, display: .init(kind: .githubPush, repository: event.repo.name,
                             action: "push", branch: ActivityDisplayMetadata.branchName(event.payload.ref), commitCount: count))
@@ -96,6 +100,14 @@ public struct ActivityAPIClient: Sendable {
                         detail: "PR \(action)", url: web.appendingPathComponent("pull/\(number)").absoluteString,
                         display: .init(kind: event.type == "PullRequestEvent" ? .githubPullRequest : .githubReview,
                             repository: event.repo.name, title: pr?.title, number: number, action: displayAction))
+                case "IssuesEvent":
+                    guard let issue = event.payload.issue else { continue }
+                    let action = event.payload.action ?? "updated"
+                    activity = .init(id: event.id, occurredAt: instant,
+                        title: "\(event.repo.name) 이슈 #\(issue.number)" + (issue.title.map { ": " + $0 } ?? ""),
+                        detail: "이슈 \(action)", url: web.appendingPathComponent("issues/\(issue.number)").absoluteString,
+                        display: .init(kind: .githubIssue, repository: event.repo.name, title: issue.title,
+                            number: issue.number, action: event.payload.action))
                 default: activity = nil
                 }
                 if let activity { result.activities.append(activity) }
@@ -248,13 +260,170 @@ public struct ActivityAPIClient: Sendable {
     }
 }
 
+// MARK: - Details the event list leaves out
+
+extension ActivityAPIClient {
+    /// Lookups per sync. Later syncs continue with the events that still have no title.
+    static let detailLookupLimit = 100
+
+    /// GitHub's event list omits PR titles, merge results and commit messages, and never reports a
+    /// merge done by someone else; Jira's history has status names without their category.
+    /// Reports need those facts, but a failed lookup must not lose the collected events.
+    public func addingDetails(to fetched: ActivityFetchResult, connection: ActivityConnection, token: String,
+                              range: DateRange, calendar: WorkCalendar,
+                              skipping known: Set<String> = []) async throws -> ActivityFetchResult {
+        switch connection.source {
+        case .github: return try await gitHubDetails(fetched, connection, token, range, calendar, known)
+        case .jira: return try await jiraStatusCategories(fetched, connection, token)
+        case .agent: return fetched
+        }
+    }
+
+    private func gitHubDetails(_ fetched: ActivityFetchResult, _ c: ActivityConnection, _ token: String,
+                               _ range: DateRange, _ calendar: WorkCalendar,
+                               _ known: Set<String>) async throws -> ActivityFetchResult {
+        var result = fetched
+        let account = c.account.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var pullRequests: [String: GitHubPullRequest] = [:]
+        var lookups = 0, failures = 0
+        /// nil when the lookup failed or the budget ran out; the event keeps what it already had.
+        func lookup<T: Decodable>(_ type: T.Type, _ path: [String]) async throws -> T? {
+            guard lookups < Self.detailLookupLimit, failures < 3 else { return nil }
+            lookups += 1
+            do { return try await request(type, c, token: token, path: path) }
+            catch is CancellationError { throw CancellationError() }
+            catch { failures += 1; return nil }
+        }
+        for index in result.activities.indices {
+            let activity = result.activities[index]
+            guard !known.contains(activity.id), var display = activity.display,
+                  let repository = display.repository else { continue }
+            let repo = ["repos"] + repository.split(separator: "/").map(String.init)
+            switch display.kind {
+            case .githubPullRequest, .githubReview:
+                guard let number = display.number else { continue }
+                let key = "\(repository)#\(number)"
+                if pullRequests[key] == nil {
+                    pullRequests[key] = try await lookup(GitHubPullRequest.self, repo + ["pulls", String(number)])
+                }
+                guard let detail = pullRequests[key] else { continue }
+                display.title = display.title ?? ActivityDisplayMetadata.nonempty(detail.title)
+                display.branch = ActivityDisplayMetadata.nonempty(detail.head?.ref)
+                display.authoredByMe = detail.user.map { $0.login.lowercased() == account }
+                if display.kind == .githubPullRequest, display.action == "closed", detail.merged == true { display.action = "merged" }
+                let title = "\(repository) PR #\(number)" + (display.title.map { ": " + $0 } ?? "")
+                let detailText = display.kind == .githubPullRequest ? display.action.map { "PR \($0)" } : nil
+                result.activities[index] = .init(id: activity.id, occurredAt: activity.occurredAt, title: title,
+                    detail: detailText ?? activity.detail, url: activity.url, display: display)
+            case .githubPush:
+                var messages = activity.detail.components(separatedBy: "\n").dropFirst().filter { !$0.isEmpty }
+                if let push = result.pushes[activity.id] {
+                    // A new branch starts from an all-zero SHA, which cannot be compared.
+                    if let before = push.before, before.contains(where: { $0 != "0" }) {
+                        messages = try await lookup(GitHubComparison.self, repo + ["compare", "\(before)...\(push.head)"])?
+                            .commits.map(\.commit.message) ?? []
+                    } else if let commit = try await lookup(GitHubCommit.self, repo + ["commits", push.head]) {
+                        messages = [commit.commit.message]
+                    }
+                }
+                let subjects = messages.compactMap { $0.components(separatedBy: .newlines).first }.filter { !$0.isEmpty }
+                guard !subjects.isEmpty else { continue }
+                // Merge commits repeat work that its pull request already describes.
+                display.title = subjects.first { !$0.hasPrefix("Merge ") } ?? subjects[0]
+                let ref = activity.detail.components(separatedBy: "\n").first ?? "push"
+                result.activities[index] = .init(id: activity.id, occurredAt: activity.occurredAt, title: activity.title,
+                    detail: ([ref] + messages.prefix(50).map { String($0.prefix(500)) }).joined(separator: "\n"),
+                    url: activity.url, display: display)
+            default: continue
+            }
+        }
+        // My pull request merged by a reviewer or a bot is not in my event list.
+        let from = calendar.adding(days: -1, to: range.start).iso
+        do {
+            let merged = try await request(GitHubSearch.self, c, token: token, path: ["search", "issues"], query: [
+                .init(name: "q", value: "is:pull-request is:merged author:\(account) merged:>=\(from)"),
+                .init(name: "per_page", value: "100"),
+            ])
+            let reported = Set(result.activities.compactMap { activity -> String? in
+                // A known "closed" event was already looked up; its stored record carries the merge.
+                guard let display = activity.display, display.kind == .githubPullRequest,
+                      display.action == "merged" || (display.action == "closed" && known.contains(activity.id)),
+                      let repository = display.repository, let number = display.number else { return nil }
+                return "\(repository)#\(number)".lowercased()
+            })
+            for item in merged.items {
+                guard let at = item.pull_request?.merged_at.flatMap(SQLDate.parse), range.contains(calendar.workDate(of: at)),
+                      let repository = item.repositoryName, !reported.contains("\(repository)#\(item.number)".lowercased()) else { continue }
+                result.activities.append(.init(id: "merged:\(repository.lowercased())#\(item.number)", occurredAt: at,
+                    title: "\(repository) PR #\(item.number): \(item.title)", detail: "PR merged",
+                    url: githubWebURL(c).appendingPathComponent(repository).appendingPathComponent("pull/\(item.number)").absoluteString,
+                    display: .init(kind: .githubPullRequest, repository: repository, title: item.title,
+                        number: item.number, action: "merged", authoredByMe: true)))
+            }
+        } catch is CancellationError { throw CancellationError() }
+        catch { failures += 1 }
+        if failures > 0 {
+            result.warnings.append("GitHub의 일부 PR·커밋 상세를 읽지 못했습니다. 토큰의 저장소 읽기 권한을 확인하세요. 활동 기록은 저장했습니다.")
+        }
+        return result
+    }
+
+    private func jiraStatusCategories(_ fetched: ActivityFetchResult, _ c: ActivityConnection,
+                                      _ token: String) async throws -> ActivityFetchResult {
+        guard fetched.activities.contains(where: { $0.display?.statusTo != nil }) else { return fetched }
+        let statuses: [JiraStatus]
+        do { statuses = try await request([JiraStatus].self, c, token: token, path: ["status"]) }
+        catch is CancellationError { throw CancellationError() }
+        catch { return fetched }
+        // Projects may reuse a name in different categories. Leave an ambiguous name unclassified.
+        var categories: [String: Set<String>] = [:]
+        for status in statuses { categories[status.name, default: []].insert(status.statusCategory.key) }
+        var result = fetched
+        for index in result.activities.indices {
+            let activity = result.activities[index]
+            guard var display = activity.display, let to = display.statusTo,
+                  let found = categories[to], found.count == 1 else { continue }
+            display.statusCategory = found.first
+            result.activities[index] = .init(id: activity.id, occurredAt: activity.occurredAt, title: activity.title,
+                detail: activity.detail, url: activity.url, display: display)
+        }
+        return result
+    }
+}
+
+private struct GitHubPullRequest: Decodable {
+    let title: String?; let merged: Bool?; let user: GitHubIdentity?; let head: Head?
+    struct Head: Decodable { let ref: String? }
+}
+private struct GitHubCommit: Decodable {
+    let commit: Message
+    struct Message: Decodable { let message: String }
+}
+private struct GitHubComparison: Decodable { let commits: [GitHubCommit] }
+private struct GitHubSearch: Decodable {
+    let items: [Item]
+    struct Item: Decodable {
+        let number: Int; let title: String; let repository_url: String; let pull_request: Merge?
+        struct Merge: Decodable { let merged_at: String? }
+        var repositoryName: String? {
+            let parts = repository_url.split(separator: "/")
+            return parts.count >= 2 ? parts.suffix(2).joined(separator: "/") : nil
+        }
+    }
+}
+private struct JiraStatus: Decodable {
+    let name: String; let statusCategory: Category
+    struct Category: Decodable { let key: String }
+}
 private struct GitHubIdentity: Decodable { let login: String }
 private struct GitHubEvent: Decodable {
     let id: String; let type: String; let actor: GitHubIdentity; let created_at: String; let repo: Repo; let payload: Payload
     struct Repo: Decodable { let name: String }
     struct Payload: Decodable {
         let action: String?; let number: Int?; let ref: String?; let head: String?; let size: Int?; let commits: [Commit]?; let pull_request: PR?
+        let before: String?; let issue: Issue?
     }
+    struct Issue: Decodable { let number: Int; let title: String? }
     struct Commit: Decodable { let message: String }
     struct PR: Decodable { let number: Int?; let title: String?; let merged: Bool? }
 }
