@@ -447,11 +447,9 @@ final class CodexAppServerProviderTests: XCTestCase {
             XCTAssertEqual(itemSchema["properties"]?[field]?["type"]?.stringValue, "array")
             XCTAssertEqual(itemSchema["properties"]?[field]?["items"]?["type"]?.stringValue, "string")
         }
-        XCTAssertEqual(itemSchema["properties"]?["taskIds"]?["minItems"], .number(1),
-                       "제출용 항목은 실제 업무 ID를 하나 이상 지정해야 한다")
-        for field in ["projectIds", "planItemIds", "evidenceIds"] {
+        for field in ["taskIds", "projectIds", "planItemIds", "evidenceIds"] {
             XCTAssertNil(itemSchema["properties"]?[field]?["minItems"],
-                         "프로젝트·계획·활동 근거가 없는 실제 업무도 보고할 수 있다")
+                         "업무 없는 GitHub·Jira 이슈와 근거 없는 업무도 보고할 수 있다. 연결은 SubmissionAIContract가 검사한다")
         }
         try assertSchema(schema, matches: JSONValue.from(SubmissionDraft(groups: [])))
     }

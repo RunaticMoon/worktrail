@@ -296,6 +296,7 @@ public enum AIConnectionSummary: Equatable, Sendable {
         case .submissionWeekly: purpose = "주간 기록을 제출용 문장으로 정리합니다."
         case .groundedAnswer: purpose = "검색된 근거를 비교해 답변을 작성합니다."
         case .meetingSummary: purpose = "회의 전사와 직접 작성한 메모를 함께 요약합니다."
+        case .sessionDigest: purpose = "하루 동안의 Claude Code·Codex·opencode 세션을 작업 기록으로 정리합니다."
         case .performanceReport: purpose = "기간 전체의 근거와 성과를 깊이 있게 종합합니다."
         }
         if aiConnection.kind == .openAICompatible {

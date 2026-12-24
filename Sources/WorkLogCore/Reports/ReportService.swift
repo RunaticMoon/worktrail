@@ -145,17 +145,32 @@ public final class ReportService {
 
     // MARK: - 공통 파이프라인
 
-    private func generate(report: Report, facts: ReportFacts, mode: GenerationMode,
+    private func generate(report: Report, facts allFacts: ReportFacts, mode: GenerationMode,
                           useAI: Bool) async throws -> ReportGenerationResult {
-        let deterministic = try makeDeterministicDraft(facts)
+        var result = try await generateDraft(report: report, allFacts: allFacts, mode: mode, useAI: useAI)
+        result.facts = allFacts
+        return result
+    }
+
+    /// `allFacts`는 원본 변경 감지와 저장용 사본, `facts`는 본문·검증·AI 입력용이다.
+    private func generateDraft(report: Report, allFacts: ReportFacts, mode: GenerationMode,
+                               useAI: Bool) async throws -> ReportGenerationResult {
+        let (facts, excludedMemoCount) = allFacts.reportable()
+        func save(_ draft: GeneratedDraft) throws -> SaveOutcome {
+            var draft = draft
+            if excludedMemoCount > 0, facts.family == .performance {
+                draft.warnings.append("업무에 연결하지 않은 메모 \(excludedMemoCount)건은 보고서에 넣지 않았습니다. 넣으려면 메모를 업무에 연결하세요.")
+            }
+            return try store.saveGenerated(reportId: report.id, facts: allFacts, draft: draft, mode: mode)
+        }
+        let deterministic = try makeDeterministicDraft(facts, excludedMemoCount: excludedMemoCount)
 
         // 자동 모드 + 원본 변화 없음 → AI 호출 없이 기존 버전 유지(PERF-05).
         if mode == .automatic,
            let latest = try store.bundle(reportId: report.id).latest,
            let snapshot = try repo.sourceSnapshot(id: latest.sourceSnapshotId),
-           snapshot.digest == (try ReportFactsBuilder.digest(facts)) {
-            let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
-                                                  draft: deterministic.draft, mode: mode)
+           snapshot.digest == (try ReportFactsBuilder.digest(allFacts)) {
+            let outcome = try save(deterministic.draft)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: deterministic.findings, aiJobStatus: nil,
                                           usedFallback: false, aiSkippedUnchanged: true)
@@ -163,12 +178,12 @@ public final class ReportService {
 
         // 제출할 업무가 없으면 안내만 저장한다. 독립 메모나 빈 기간을 AI가 업무로
         // 만들어 taskIds 없는 줄을 반환하게 하지 않는다.
-        let hasNoSubmissionItems = deterministic.submissionDraft?.groups.allSatisfy { $0.items.isEmpty } == true
+        let hasNoItems = deterministic.submissionDraft.map { $0.groups.allSatisfy { $0.items.isEmpty } }
+            ?? facts.hasNoPerformanceItems
 
         // AI 미사용 또는 제출 대상 없음 → 결정적 초안 저장.
-        guard useAI, let runner, !hasNoSubmissionItems else {
-            let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
-                                                  draft: deterministic.draft, mode: mode)
+        guard useAI, let runner, !hasNoItems else {
+            let outcome = try save(deterministic.draft)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: deterministic.findings, aiJobStatus: nil,
                                           usedFallback: false, aiSkippedUnchanged: false)
@@ -183,8 +198,7 @@ public final class ReportService {
         guard let template, let version = try templates.activeVersion(templateId: template.id) else {
             let fallback = fallbackDraft(deterministic.draft,
                                          warning: "AI 템플릿을 찾지 못해 기록 기반 초안을 사용했습니다.")
-            let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
-                                                  draft: fallback, mode: mode)
+            let outcome = try save(fallback)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: deterministic.findings, aiJobStatus: nil,
                                           usedFallback: true, aiSkippedUnchanged: false)
@@ -227,8 +241,7 @@ public final class ReportService {
                 deterministic.draft,
                 warning: "AI 초안을 만들지 못해 기록 기반 초안을 사용했습니다(\(result.job.status.rawValue))."
                     + (result.job.lastErrorClass.map { " " + $0.userGuidance } ?? ""))
-            let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
-                                                  draft: fallback, mode: mode)
+            let outcome = try save(fallback)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: deterministic.findings, aiJobStatus: aiJobStatus,
                                           usedFallback: true, aiSkippedUnchanged: false)
@@ -247,8 +260,7 @@ public final class ReportService {
             let fallback = fallbackDraft(
                 deterministic.draft,
                 warning: "AI 초안 검증 실패로 기록 기반 초안을 사용했습니다: ai_output_invalid")
-            let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
-                                                  draft: fallback, mode: mode)
+            let outcome = try save(fallback)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: findings, aiJobStatus: aiJobStatus,
                                           usedFallback: true, aiSkippedUnchanged: false)
@@ -259,8 +271,7 @@ public final class ReportService {
             let fallback = fallbackDraft(
                 deterministic.draft,
                 warning: "AI 초안 검증 실패로 기록 기반 초안을 사용했습니다: \(codes)")
-            let outcome = try store.saveGenerated(reportId: report.id, facts: facts,
-                                                  draft: fallback, mode: mode)
+            let outcome = try save(fallback)
             return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                           findings: findings, aiJobStatus: aiJobStatus,
                                           usedFallback: true, aiSkippedUnchanged: false)
@@ -276,7 +287,7 @@ public final class ReportService {
             templateVersionId: version.id,
             skillRef: result.skill.map { "\($0.name)@\($0.contentHash ?? "-")" },
             evidence: evidence(aiDraft))
-        let outcome = try store.saveGenerated(reportId: report.id, facts: facts, draft: draft, mode: mode)
+        let outcome = try save(draft)
         return ReportGenerationResult(outcome: outcome, report: report, facts: facts,
                                       findings: findings, aiJobStatus: aiJobStatus,
                                       usedFallback: false, aiSkippedUnchanged: false)
@@ -284,12 +295,12 @@ public final class ReportService {
 
     // MARK: - 결정적 초안
 
-    private func makeDeterministicDraft(_ facts: ReportFacts) throws -> (draft: GeneratedDraft,
+    private func makeDeterministicDraft(_ facts: ReportFacts, excludedMemoCount: Int) throws -> (draft: GeneratedDraft,
                                                                         findings: [ValidationFinding],
                                                                         submissionDraft: SubmissionDraft?) {
         switch facts.family {
         case .submission:
-            let structured = SubmissionComposer.compose(facts)
+            let structured = SubmissionComposer.compose(facts, excludedMemoCount: excludedMemoCount)
             let draft = GeneratedDraft(
                 content: SubmissionComposer.render(structured),
                 structuredJSON: try StableJSON.string(structured),
@@ -420,12 +431,17 @@ public final class ReportService {
     }
 
     static func addingLanguageDirective(to instructions: String, facts: ReportFacts) -> String {
-        SourceLanguage.appendingDirective(to: instructions,
-                                          sources: facts.sources.map(\.text) + facts.tasks.map(\.title))
+        SourceLanguage.appendingDirective(to: instructions, sources: languageSources(facts))
     }
 
     private static func sourceLanguage(for facts: ReportFacts) -> SourceLanguage {
-        SourceLanguage.detect(facts.sources.map(\.text) + facts.tasks.map(\.title))
+        SourceLanguage.detect(languageSources(facts))
+    }
+
+    /// 수집한 커밋·PR 제목은 저장소 관례에 따라 영어인 경우가 많다. 사용자가 직접 쓴 기록이 있으면 그 언어를 따른다.
+    private static func languageSources(_ facts: ReportFacts) -> [String] {
+        let written = facts.sources.filter { !$0.kind.isCollected }.map(\.text) + facts.tasks.map(\.title)
+        return written.isEmpty ? facts.sources.map(\.text) : written
     }
 
     /// 있는 플레이스홀더만 치환한다. 날짜는 WorkDate.iso, 상태 기준 시각은 ISO8601.

@@ -7,7 +7,7 @@ import Observation
     public private(set) var importedActivity: ImportedActivityRecord?
     public var recordLabel: String {
         guard let source = importedActivity?.source else { return "메모" }
-        return source == .github ? "GitHub 기록" : "Jira 기록"
+        return "\(source.shortTitle) 기록"
     }
     public private(set) var links: [MemoTaskLink] = []
     public private(set) var projects: [Project] = []

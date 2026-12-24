@@ -281,7 +281,7 @@ public final class AIJobRunner: @unchecked Sendable {
             try Task.checkCancellation()
             output.rawJSON = AIIdentifierCorrection.corrected(output.rawJSON, input: request.payloadJSON)
             // 출력 민감 마커 검사: 위반이면 출력 원문을 어디에도 남기지 않고 실패로 환원한다.
-            if outputGuard.containsSensitiveContent(output.rawJSON)
+            if outputGuard.containsSensitiveContent(output.rawJSON, input: request.payloadJSON)
                 || outputGuard.containsSensitiveContent(output.model ?? "")
                 || outputGuard.containsSensitiveContent(output.providerRef ?? "") {
                 running.status = .failed

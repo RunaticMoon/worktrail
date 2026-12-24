@@ -117,6 +117,7 @@ final class SourceActivityRecordTests: XCTestCase {
             XCTAssertFalse(draft.missingEvidence.contains { $0.taskId == fixture.task.id && $0.field == "activity" })
             var unlinked = fixture.facts
             unlinked.memoLinksAccepted = []
+            unlinked.issues = nil
             XCTAssertTrue(PerformanceComposer.compose(unlinked).missingEvidence.contains {
                 $0.taskId == fixture.task.id && $0.field == "activity"
             })
@@ -129,6 +130,7 @@ final class SourceActivityRecordTests: XCTestCase {
             let draft = PerformanceComposer.compose(fixture.facts)
             var unapproved = fixture.facts
             unapproved.memoLinksAccepted = []
+            unapproved.issues = nil
             XCTAssertTrue(PerformanceValidator.validate(draft, facts: unapproved).contains {
                 $0.code == "project_evidence_mismatch" && $0.severity == .error
             })

@@ -124,6 +124,60 @@ final class ActivityAPIClientTests: XCTestCase {
         XCTAssertEqual(requests.count, 2, "Display metadata requires no extra network calls")
     }
 
+    func testGitHubDetailsFillTitlesMergesCommitsAndMergesByOthers() async throws {
+        let events = [
+            event("pr", type: "PullRequestEvent", payload: ["action": "closed", "number": 7]),
+            event("push", type: "PushEvent", payload: ["ref": "refs/heads/feature/x", "before": "aaa", "head": "bbb"]),
+            event("issue", type: "IssuesEvent", payload: ["action": "closed", "issue": ["number": 9, "title": "가짜 버그"]]),
+            event("known", type: "PullRequestEvent", payload: ["action": "opened", "number": 8]),
+        ]
+        func merged(_ number: Int, _ at: String) -> [String: Any] {
+            ["number": number, "title": "PR \(number)", "repository_url": "https://git.example.test/api/v3/repos/org/repo", "pull_request": ["merged_at": at]]
+        }
+        let transport = ActivityAPIFixtureTransport(try [
+            response(["login": "fixture"]), response(events),
+            response(["title": "가짜 개선", "merged": true, "user": ["login": "Fixture"], "head": ["ref": "feature/x"]]),
+            response(["commits": [["commit": ["message": "Merge branch main"]], ["commit": ["message": "재시도 추가\n\n본문"]]]]),
+            response(["items": [merged(7, "2026-10-28T02:00:00Z"), merged(11, "2026-10-28T03:00:00Z"), merged(12, "2026-10-20T03:00:00Z")]]),
+        ])
+        let client = ActivityAPIClient(transport: transport), c = connection(.github, url: "https://git.example.test")
+        let fetched = try await client.fetch(connection: c, token: "fake-token", range: range, calendar: calendar)
+        let result = try await client.addingDetails(to: fetched, connection: c, token: "fake-token", range: range, calendar: calendar, skipping: ["known"])
+        XCTAssertEqual(result.activities.map(\.id), ["pr", "push", "issue", "known", "merged:org/repo#11"], "이미 있는 병합과 기간 밖 병합은 더하지 않는다")
+        XCTAssertEqual(result.activities[0].display, .init(kind: .githubPullRequest, repository: "org/repo", title: "가짜 개선",
+                                                          number: 7, action: "merged", branch: "feature/x", authoredByMe: true))
+        XCTAssertEqual(result.activities[1].display?.title, "재시도 추가")
+        XCTAssertEqual(result.activities[2].display, .init(kind: .githubIssue, repository: "org/repo", title: "가짜 버그", number: 9, action: "closed"))
+        XCTAssertNil(result.activities[3].display?.title)
+        XCTAssertTrue(result.warnings.isEmpty)
+        let requests = await transport.requests
+        XCTAssertTrue(requests.allSatisfy { $0.url?.host == "git.example.test" && ($0.httpMethod ?? "GET") == "GET" })
+    }
+
+    func testFailedDetailLookupKeepsCollectedEvents() async throws {
+        let transport = ActivityAPIFixtureTransport(try [response(["login": "fixture"]),
+            response([event("pr", type: "PullRequestEvent", payload: ["action": "opened", "number": 7])]),
+            response([:], status: 404), response([:], status: 403)])
+        let client = ActivityAPIClient(transport: transport), c = connection(.github, url: "https://git.example.test")
+        let fetched = try await client.fetch(connection: c, token: "fake-token", range: range, calendar: calendar)
+        let result = try await client.addingDetails(to: fetched, connection: c, token: "fake-token", range: range, calendar: calendar)
+        XCTAssertEqual(result.activities, fetched.activities)
+        XCTAssertEqual(result.warnings.count, 1)
+    }
+
+    func testJiraStatusCategoryIsAddedOnlyWhenTheNameIsUnambiguous() async throws {
+        func activity(_ id: String, _ status: String) -> ImportedActivity {
+            .init(id: id, occurredAt: SQLDate.parse("2026-10-28T01:00:00Z")!, title: id, detail: "가짜", url: "https://jira.example.test/browse/T-1",
+                  display: .init(kind: .jiraTransition, issueKey: "T-1", statusTo: status))
+        }
+        func status(_ name: String, _ category: String) -> [String: Any] { ["name": name, "statusCategory": ["key": category]] }
+        let transport = ActivityAPIFixtureTransport(try [response([status("배포됨", "done"), status("검토", "done"), status("검토", "indeterminate")])])
+        let result = try await ActivityAPIClient(transport: transport).addingDetails(
+            to: ActivityFetchResult(activities: [activity("a", "배포됨"), activity("b", "검토")]),
+            connection: connection(.jira, url: "https://jira.example.test"), token: "fake-token", range: range, calendar: calendar)
+        XCTAssertEqual(result.activities.map(\.display?.statusCategory), ["done", nil])
+    }
+
     func testJiraScopedGatewayAuthorshipWorklogsAndAllPagination() async throws {
         let issue: [String: Any] = ["id": "100", "key": "TEST-1", "fields": ["summary": "가짜 업무", "created": "2026-10-27T15:00:00.000+0000", "creator": ["accountId": "me"]]]
         func change(_ id: String, author: String, at: String) -> [String: Any] {

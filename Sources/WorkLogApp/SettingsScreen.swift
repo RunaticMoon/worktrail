@@ -799,6 +799,7 @@ struct SettingsScreen: View {
         case .queryPlan: return "검색 계획"
         case .groundedAnswer: return "기록 기반 답변"
         case .meetingSummary: return "회의록 요약"
+        case .sessionDigest: return "AI 세션 정리"
         }
     }
 
@@ -831,7 +832,7 @@ private enum SettingsDestination: String, CaseIterable, Identifiable {
         case .shortcuts: return "자주 쓰는 동작을 키보드로 빠르게 실행합니다."
         case .aiConnection: return "Codex CLI·호환 API 연결과 AI 전송 범위를 확인합니다."
         case .aiTasks: return "작업에 맞는 모델·사고 수준·스킬·프롬프트를 선택합니다."
-        case .integrations: return "GitHub Enterprise와 Jira Cloud 활동을 날짜별로 기록합니다."
+        case .integrations: return "GitHub Enterprise·Jira Cloud 활동과 AI 작업 세션을 날짜별로 기록합니다."
         case .backups: return "기록을 안전하게 보관하고 필요할 때 복원합니다."
         case .secret: return "보관함 잠금과 클립보드 보호 시간을 정합니다."
         case .reminders: return "한 주의 기록을 돌아볼 시간을 정합니다."
@@ -860,7 +861,7 @@ private enum SettingsDestination: String, CaseIterable, Identifiable {
         case .shortcuts: keywords = "빠른 입력 검색 키보드 hotkey shortcut 등록 충돌"
         case .aiConnection: keywords = "로그인 계정 Codex CLI ChatGPT Enterprise OpenAI compatible API DeepSeek 회사 전송 보안"
         case .aiTasks: keywords = "모델 model effort low medium high 사고 수준 스킬 skill prompt 프롬프트 주간보고 팀 제출용 성과자료 성과 질문 메모 업무 연결 제안 검색 계획 기록 기반 답변"
-        case .integrations: keywords = "GitHub Enterprise Jira Atlassian Cloud 사내망 VPN push PR issue 이슈 매일 토큰 연동"
+        case .integrations: keywords = "GitHub Enterprise Jira Atlassian Cloud 사내망 VPN push PR issue 이슈 매일 토큰 연동 Claude Code Codex opencode 세션 정리"
         case .backups: keywords = "위치 보관 기간 복원 backup retention"
         case .secret: keywords = "잠금 복사 클립보드 보호 key 값 비밀"
         case .reminders: keywords = "월요일 시각 시간대 HH:mm reminder"

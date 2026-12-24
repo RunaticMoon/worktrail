@@ -32,9 +32,9 @@ final class SourceActivitySearchTests: XCTestCase {
         }
         for query in ["통합수집", "수집"] { // FTS가 지원되면 trigram, 짧은 검색은 LIKE.
             let all = try index.search(SearchQuery(text: query))
-            XCTAssertEqual(Set(all.map(\.sourceType)), [.memo, .github, .jira])
+            XCTAssertEqual(Set(all.map(\.sourceType)), [.memo, .github, .jira, .agent])
             XCTAssertEqual(try index.search(SearchQuery(text: query, types: [.memo])).map(\.sourceId), [ordinary.id])
-            for type in [SearchSourceType.github, .jira] {
+            for type in [SearchSourceType.github, .jira, .agent] {
                 let imported = try XCTUnwrap(index.search(SearchQuery(text: query, types: [type])).first)
                 XCTAssertEqual(imported.sourceType, type)
                 XCTAssertNotEqual(imported.sourceId, ordinary.id)
@@ -60,7 +60,7 @@ final class SourceActivitySearchTests: XCTestCase {
             try index.reindex(sourceType: "memo", id: memo.id)
         }
         let range = DateRange(start: day, endExclusive: repo.calendar.adding(days: 1, to: day))
-        for type in [SearchSourceType.github, .jira] {
+        for type in [SearchSourceType.github, .jira, .agent] {
             let hits = try index.search(SearchQuery(text: "검색", types: [type], projectIds: [project.id],
                 tagIds: [tag.id], range: range))
             XCTAssertEqual(hits.map(\.sourceId), [type.rawValue])
@@ -111,8 +111,8 @@ final class SourceActivitySearchTests: XCTestCase {
         try repo.softDeleteMemo(id: "jira")
         try index.rebuildAll()
         let hits = try index.search(SearchQuery(text: "재구축수집"))
-        XCTAssertEqual(Set(hits.map(\.sourceType)), [.github, .memo])
-        XCTAssertEqual(Set(hits.map(\.sourceId)), ["github", "ordinary"])
+        XCTAssertEqual(Set(hits.map(\.sourceType)), [.github, .agent, .memo])
+        XCTAssertEqual(Set(hits.map(\.sourceId)), ["github", "agent", "ordinary"])
         XCTAssertEqual(try index.repairImportedActivityDocs(), 0)
     }
 

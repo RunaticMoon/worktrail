@@ -7,8 +7,16 @@ import WorkLogCore
 struct SourceActivityPresentation {
     let record: ImportedActivityRecord
 
-    var sourceName: String { record.source == .github ? "GitHub" : "Jira" }
-    var symbol: String { record.source == .github ? "arrow.triangle.branch" : "ticket" }
+    var sourceName: String { record.source.shortTitle }
+    var symbol: String { Self.symbol(for: record.source) }
+
+    static func symbol(for source: ActivitySource) -> String {
+        switch source {
+        case .github: return "arrow.triangle.branch"
+        case .jira: return "ticket"
+        case .agent: return "terminal"
+        }
+    }
 
     var headline: String {
         let display = record.display
@@ -23,6 +31,11 @@ struct SourceActivityPresentation {
             return "\(repository) · \(pullRequestLabel) \(actionLabel(display.action, fallback: "활동"))"
         case .githubReview:
             return "\(repository) · \(pullRequestLabel) 리뷰 \(actionLabel(display.action, fallback: "등록"))"
+        case .githubIssue:
+            let number = display.number.map { "이슈 #\($0)" } ?? "이슈"
+            return "\(repository) · \(number) \(actionLabel(display.action, fallback: "활동"))"
+        case .agentSession:
+            return nonempty(display.repository) ?? sourceName
         case .jiraCreated:
             return "\(issue) 생성"
         case .jiraTransition:

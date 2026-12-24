@@ -18,6 +18,7 @@ public enum WorkSchema {
         Migration(version: 12, sql: CaptureDraftSchema.v12),
         Migration(version: 13, sql: TaskProjectIntervalSchema.v13),
         Migration(version: 14, sql: MeetingSchema.v14),
+        Migration(version: 15, sql: ActivityImportSchema.v15),
     ]
 
     /// v4: 일반 기록 간 무방향 수동 관련 연결. Secret 종류 없음. 정규 순서는 RecordReference.canonicalPair와 동일(UTF-8/BINARY).

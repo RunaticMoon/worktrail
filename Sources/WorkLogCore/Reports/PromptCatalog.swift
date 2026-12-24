@@ -20,6 +20,8 @@ public enum PromptCatalog {
             return [.groundedAnswer]
         case .meetingSummary:
             return [] // MeetingService owns the versioned evidence/output contract.
+        case .sessionDigest:
+            return [] // AgentSessionDigestService owns the output contract.
         }
     }
 
@@ -76,6 +78,8 @@ public enum PromptCatalog {
             return "현재 검색 경로에서 사용되지 않습니다."
         case .meetingSummary:
             return "회의 전사와 메모의 근거를 보존하는 내장 요약 지침을 사용합니다."
+        case .sessionDigest:
+            return "하루의 AI 세션을 작업 폴더별로 정리하는 내장 지침을 사용합니다."
         }
     }
 

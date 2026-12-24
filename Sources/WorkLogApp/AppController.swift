@@ -132,6 +132,10 @@ import WorkLogCore
             if !usesFixture {
                 activityIntegrations = ActivityIntegrationsModel(dataRoot: env.options.paths.dataRoot,
                     repo: env.repo, credentials: serviceCredentials,
+                    digest: env.aiRunner.map { runner in
+                        AgentSessionDigestService(repo: env.repo, runner: runner, reader: AgentSessionReader(
+                            excludedDirectories: [env.options.paths.dataRoot, FileManager.default.temporaryDirectory]))
+                    },
                     onDiagnostic: { event, level, fields in
                         AppDiagnostics.shared.record(event, category: .integrations, level: level, fields: fields)
                     })

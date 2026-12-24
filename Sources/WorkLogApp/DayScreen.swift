@@ -29,10 +29,11 @@ import WorkLogCore
     @State private var memoScrollID: String?
     @State private var githubScrollID: String?
     @State private var jiraScrollID: String?
+    @State private var agentScrollID: String?
     @State private var selectedRows: [String: String] = [:]
     @FocusState private var focusedRegion: String?
     @Environment(\.colorSchemeContrast) private var contrast
-    private let regions = ["timeline", "tasks", "memos", "github", "jira"]
+    private let regions = ["timeline", "tasks", "memos", "github", "jira", "agent"]
 
     private var mutedText: Color {
         contrast == .increased ? WorkLogTheme.text : WorkLogTheme.muted
@@ -88,15 +89,19 @@ import WorkLogCore
                                             accessibilityIdentifier: "day.region.github", shortcutHint: "⌘⌥4"),
                         SegmentedFilterItem(value: "jira", label: "Jira", systemImage: "ticket",
                                             count: sourceActivities(in: box, source: .jira).count,
-                                            accessibilityIdentifier: "day.region.jira", shortcutHint: "⌘⌥5")
+                                            accessibilityIdentifier: "day.region.jira", shortcutHint: "⌘⌥5"),
+                        SegmentedFilterItem(value: "agent", label: "AI 세션", systemImage: "terminal",
+                                            count: sourceActivities(in: box, source: .agent).count,
+                                            accessibilityIdentifier: "day.region.agent", shortcutHint: "⌘⌥6")
                     ], reservesShortcutHintSpace: false)
                     .accessibilityIdentifier("day.region.filter")
-                    .worklogHelp("활동 기록 ⌘⌥1 · 업무 상태 ⌘⌥2 · 메모 ⌘⌥3 · GitHub ⌘⌥4 · Jira ⌘⌥5 · 다음 영역 ⌃Tab")
+                    .worklogHelp("활동 기록 ⌘⌥1 · 업무 상태 ⌘⌥2 · 메모 ⌘⌥3 · GitHub ⌘⌥4 · Jira ⌘⌥5 · AI 세션 ⌘⌥6 · 다음 영역 ⌃Tab")
                     switch selectedRegion {
                     case "tasks": taskColumn(box)
                     case "memos": memos(box)
                     case "github": sourceActivitiesColumn(box, source: .github)
                     case "jira": sourceActivitiesColumn(box, source: .jira)
+                    case "agent": sourceActivitiesColumn(box, source: .agent)
                     default: timeline(box)
                     }
                     Text("⌘[·⌘] 날짜 이동 · ⌘T 오늘 · ⌃Tab 영역 전환 · ↑↓ 선택 · Return 열기")
@@ -105,7 +110,7 @@ import WorkLogCore
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("단축키: Command 여는 대괄호 또는 닫는 대괄호 날짜 이동, Command T 오늘, Control Tab 영역 전환, 위아래 화살표 선택, Return 열기")
             } else if model.errorMessage == nil {
-                StateView(kind: .empty, title: "날짜를 선택하세요", detail: "기록을 불러오면 활동·업무·메모와 GitHub·Jira 기록을 보여드립니다.")
+                StateView(kind: .empty, title: "날짜를 선택하세요", detail: "기록을 불러오면 활동·업무·메모와 GitHub·Jira·AI 세션 기록을 보여드립니다.")
             }
         }
         .padding(WorkLogTheme.contentInset)
@@ -127,7 +132,7 @@ import WorkLogCore
             showsSummary = false
             taskFilter = .all
             timelineScrollID = nil; taskScrollID = nil; memoScrollID = nil
-            githubScrollID = nil; jiraScrollID = nil
+            githubScrollID = nil; jiraScrollID = nil; agentScrollID = nil
             model.load()
             ensureSelection(in: selectedRegion)
         }
@@ -455,7 +460,7 @@ import WorkLogCore
     }
 
     @ViewBuilder private func timelineRow(_ entry: TimelineEntry, in box: DayBox) -> some View {
-        if (entry.kind == .github || entry.kind == .jira), entry.id.hasPrefix("memo:"),
+        if [TimelineEntryKind.github, .jira, .agent].contains(entry.kind), entry.id.hasPrefix("memo:"),
            let record = box.sourceActivities.first(where: { $0.id == String(entry.id.dropFirst(5)) }) {
             sourceActivityRow(record, region: "timeline", rowID: entry.id)
         } else {
@@ -487,7 +492,7 @@ import WorkLogCore
                         .worklogHelp("업무 상세 열기")
                         .accessibilityLabel("\(label(entry)), \(entry.title)")
                         .accessibilityHint("업무 상세 열기")
-                    } else if [TimelineEntryKind.memo, .github, .jira].contains(entry.kind), entry.id.hasPrefix("memo:") {
+                    } else if [TimelineEntryKind.memo, .github, .jira, .agent].contains(entry.kind), entry.id.hasPrefix("memo:") {
                         Button {
                             selectRow(entry.id, region: "timeline")
                             lastOpened["timeline"] = entry.id
@@ -524,7 +529,7 @@ import WorkLogCore
     private func sourceActivitiesColumn(_ box: DayBox, source: ActivitySource) -> some View {
         let region = source.rawValue
         let records = sourceActivities(in: box, source: source)
-        let sourceName = source == .github ? "GitHub" : "Jira"
+        let sourceName = source.shortTitle
         return VStack(alignment: .leading, spacing: 0) {
             Divider()
             ScrollViewReader { proxy in
@@ -551,7 +556,7 @@ import WorkLogCore
                 .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat]) { press in
                     handleListKey(press, region: region)
                 }
-                .scrollPosition(id: source == .github ? $githubScrollID : $jiraScrollID)
+                .scrollPosition(id: source == .github ? $githubScrollID : source == .jira ? $jiraScrollID : $agentScrollID)
                 .onChange(of: selectedRows[region]) { _, id in if let id { proxy.scrollTo(id) } }
                 .onChange(of: detailDismissalRevision) { _, _ in
                     if let id = lastOpened[region] { proxy.scrollTo(id) }
@@ -855,6 +860,7 @@ import WorkLogCore
         case "memos": return box.memos.map(\.id)
         case "github": return sourceActivities(in: box, source: .github).map(\.id)
         case "jira": return sourceActivities(in: box, source: .jira).map(\.id)
+        case "agent": return sourceActivities(in: box, source: .agent).map(\.id)
         default: return box.timeline.map(\.id)
         }
     }
@@ -892,7 +898,7 @@ import WorkLogCore
         // onKeyPress is scoped to this focused list. SwiftUI may clear the shared
         // FocusState during a source-tab transition while keeping native focus here.
         // Arrow keys carry numeric-pad/function flags even without a shortcut chord.
-        let isSource = ["github", "jira"].contains(region)
+        let isSource = ["github", "jira", "agent"].contains(region)
         let plainKey = isSource
             ? press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty
             : press.modifiers.isEmpty
@@ -927,7 +933,7 @@ import WorkLogCore
         case "memos":
             lastOpened[region] = id
             onMemo(id)
-        case "github", "jira":
+        case "github", "jira", "agent":
             guard box.sourceActivities.contains(where: { $0.id == id && $0.source.rawValue == region }) else { return }
             lastOpened[region] = id
             onMemo(id)
@@ -936,7 +942,7 @@ import WorkLogCore
             if let taskId = entry.taskId {
                 lastOpened[region] = id
                 onTask(taskId)
-            } else if [TimelineEntryKind.memo, .github, .jira].contains(entry.kind), entry.id.hasPrefix("memo:") {
+            } else if [TimelineEntryKind.memo, .github, .jira, .agent].contains(entry.kind), entry.id.hasPrefix("memo:") {
                 lastOpened[region] = id
                 onMemo(String(entry.id.dropFirst(5)))
             }
@@ -946,7 +952,7 @@ import WorkLogCore
     private func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if modifiers == [.command, .option],
-           let index = [UInt16(18), 19, 20, 21, 23].firstIndex(of: event.keyCode) {
+           let index = [UInt16(18), 19, 20, 21, 23, 22].firstIndex(of: event.keyCode) {
             selectedRegion = regions[index]
             focusSelectedRegion()
             return true
@@ -980,6 +986,7 @@ import WorkLogCore
         case .memo: return "text.alignleft"
         case .github: return "arrow.triangle.branch"
         case .jira: return "ticket"
+        case .agent: return "terminal"
         case .activity: return "bolt"
         case .taskCreated: return "plus"
         case .taskStatus: return "arrow.triangle.2.circlepath"
@@ -994,6 +1001,7 @@ import WorkLogCore
         case .memo: scope = "메모"
         case .github: scope = "GitHub"
         case .jira: scope = "Jira"
+        case .agent: scope = "AI 세션"
         case .activity: scope = "진행 기록"
         case .taskCreated: scope = "업무 등록"
         case .taskStatus: scope = "업무 상태"

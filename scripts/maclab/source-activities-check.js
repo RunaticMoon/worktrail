@@ -192,25 +192,28 @@ function run(args) {
         var sourceCount = fixture === 'empty' ? 0 : 2;
         check('githubCount', count('github') === sourceCount);
         check('jiraCount', count('jira') === sourceCount);
+        check('agentCount', count('agent') === sourceCount);
         check('memoCountExcludesImported', count('memos') === (fixture === 'many' ? 37 : fixture === 'few' ? 3 : 0));
-        if (fixture === 'many') check('timelineIncludesAllRecords', count('timeline') === 75);
+        if (fixture === 'many') check('timelineIncludesAllRecords', count('timeline') === 78);
         if (fixture !== 'empty') {
-            check('timelineUsesSourceRows', sourceRow('github', 'PR #77 병합됨') && sourceRow('jira', 'PROJECT-77'));
+            check('timelineUsesSourceRows', sourceRow('github', 'PR #77 병합됨') && sourceRow('jira', 'PROJECT-77') && sourceRow('agent', 'fixture-folder-1'));
             check('timelineOmitsLongSourceBody', !containsText('수집 원문 1:'));
         }
         capture('timeline');
 
-        stage = 'five_region_keyboard';
-        var regionLabels = ['활동 기록 목록', '하루 업무 목록', '하루 메모 목록', 'GitHub 활동 목록', 'Jira 활동 목록'];
+        stage = 'six_region_keyboard';
+        var regionLabels = ['활동 기록 목록', '하루 업무 목록', '하루 메모 목록', 'GitHub 활동 목록', 'Jira 활동 목록', 'AI 세션 활동 목록'];
         for (var index = 1; index <= regionLabels.length; index++) {
             key(48, ['control down']);
             wait(function () { return labelled(regionLabels[index % regionLabels.length], 'AXScrollArea'); }, 'FORWARD_REGION_' + index);
         }
         key(48, ['control down', 'shift down']);
+        wait(function () { return labelled('AI 세션 활동 목록', 'AXScrollArea'); }, 'REVERSE_AGENT');
+        key(48, ['control down', 'shift down']);
         wait(function () { return labelled('Jira 활동 목록', 'AXScrollArea'); }, 'REVERSE_JIRA');
         key(48, ['control down', 'shift down']);
         wait(function () { return labelled('GitHub 활동 목록', 'AXScrollArea'); }, 'REVERSE_GITHUB');
-        check('fiveRegionCycle', true);
+        check('sixRegionCycle', true);
 
         stage = 'source_detail_keyboard';
         function verifySource(source, keyCode, titlePart) {
@@ -235,7 +238,8 @@ function run(args) {
             key(36);
             wait(function () { return identifier('source-activity.body'); }, 'DETAIL_' + source);
             check(source + 'FullBody', containsText('수집 원문 12:') !== null);
-            check(source + 'OriginalLink', enabledAction('source-activity.original-link',
+            if (source === 'agent') check('agentHasNoOriginalLink', !identifier('source-activity.original-link'));
+            else check(source + 'OriginalLink', enabledAction('source-activity.original-link',
                 (source === 'github' ? 'GitHub' : 'Jira') + '에서 원본 열기', ['AXLink', 'AXButton']) !== null);
             check(source + 'EditAndLinkAction', enabledAction('source-activity.edit', '기록 편집 · 업무 연결', ['AXButton']) !== null);
             capture(source + '-detail');
@@ -245,10 +249,11 @@ function run(args) {
         }
         verifySource('github', 21, 'PR #77 병합됨');
         verifySource('jira', 23, 'PROJECT-77 · 진행 중 → 완료');
+        verifySource('agent', 22, 'fixture-folder-1');
         stage = 'memo_separation';
         key(20, ['command down', 'option down']);
         wait(function () { return labelled('하루 메모 목록', 'AXScrollArea'); }, 'MEMO_LIST');
-        check('sourceRowsAbsentFromMemos', !sourceRow('github', '') && !sourceRow('jira', ''));
+        check('sourceRowsAbsentFromMemos', !sourceRow('github', '') && !sourceRow('jira', '') && !sourceRow('agent', ''));
         capture('memos');
         result.ok = true; result.stage = stage; result.fixture = fixture;
         return JSON.stringify(result);

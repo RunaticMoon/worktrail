@@ -36,11 +36,19 @@ enum SubmissionAIContract {
             }
 
             let taskIds = Set(item.taskIds)
+            let originalEvidence = Set(seedById[item.itemId]?.evidenceIds ?? [])
+            if item.taskIds.isEmpty, item.evidenceIds.isEmpty {
+                findings.append(ValidationFinding(
+                    severity: .error, code: "ai_submission_missing_evidence",
+                    message: "업무가 없는 GitHub·Jira 이슈 항목의 evidenceIds를 비웠습니다.", itemId: item.itemId))
+            }
             for sourceId in item.evidenceIds {
                 // 존재하지 않는 ID는 SubmissionValidator가 unknown_evidence로 보고한다.
                 guard let source = sourceById[sourceId] else { continue }
                 let related: Bool
-                if source.kind.usesMemoIdentity {
+                if originalEvidence.contains(sourceId) {
+                    related = true // 앱이 이 줄의 근거로 계산한 기록
+                } else if source.kind.usesMemoIdentity {
                     related = !(acceptedMemoTasks[sourceId] ?? []).isDisjoint(with: taskIds)
                 } else {
                     related = source.taskId.map { taskIds.contains($0) } ?? false

@@ -78,7 +78,7 @@ extension SearchIndex {
                 if let date = candidate.hit.workDate, range.contains(date) { candidates[key]?.score += 2 }
             }
             if question.terms.isEmpty || !matchedByText {
-                let types: Set<SearchSourceType> = [.memo, .activity, .github, .jira]
+                let types: Set<SearchSourceType> = [.memo, .activity, .github, .jira, .agent]
                 add(try find(range: range, types: types, limit: limit), 2)
                 if question.statuses.isEmpty {
                     let changed = Set(try repo.events(in: range).filter { $0.scopeType == .task }.map(\.taskId))
@@ -131,7 +131,7 @@ extension SearchIndex {
             if let status = task?.cachedStatus { header += " (현재 상태: \(status.koreanLabel))" }
             if !hit.projectNames.isEmpty { header += " · 프로젝트: " + hit.projectNames.joined(separator: ", ") }
             return header + "\n진행 기록: " + Self.window(activity.body, terms: terms)
-        case .memo, .github, .jira, .report:
+        case .memo, .github, .jira, .agent, .report:
             return Self.window(try documentText(hit.key) ?? hit.snippet, terms: terms)
         }
     }

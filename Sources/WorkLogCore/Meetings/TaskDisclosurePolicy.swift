@@ -27,7 +27,7 @@ public struct TaskDisclosurePolicy {
                 && !facts.sources.contains { $0.taskId.map(protected.contains) ?? false }
                 && !facts.confirmedPlans.contains { protected.contains($0.taskId) }
                 && !facts.memoLinksAccepted.contains { protected.contains($0.taskId) }
-        case .memo, .github, .jira: return true
+        case .memo, .github, .jira, .agent: return true
         }
     }
 

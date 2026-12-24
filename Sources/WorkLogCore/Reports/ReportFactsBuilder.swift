@@ -73,7 +73,7 @@ public final class ReportFactsBuilder: @unchecked Sendable {
                                               knownAt: knownAt))
         }
 
-        let sources = try makeSources(range: range, rangeActivities: rangeActivities, knownAt: knownAt)
+        let (sources, collected) = try makeSources(range: range, rangeActivities: rangeActivities, knownAt: knownAt)
 
         let taskIds = Set(factTasks.map(\.id))
         let sourceIds = Set(sources.map(\.id))
@@ -85,7 +85,16 @@ public final class ReportFactsBuilder: @unchecked Sendable {
             }
             .map { AcceptedMemoLink(memoId: $0.memoId, taskId: $0.taskId) }
 
-        var referencedProjectIds = Set<String>()
+        let allProjects = try repo.projects().map { FactProject(id: $0.id, name: $0.name) }
+        let sourceURLs = Dictionary(sources.map { ($0.id, $0.sourceUrls) }, uniquingKeysWith: { first, _ in first })
+        let issues = ReportIssueBuilder.build(
+            records: collected, tasks: factTasks,
+            taskURLs: Dictionary(uniqueKeysWithValues: factTasks.map { task in
+                (task.id, Set(task.activitySourceIds.flatMap { sourceURLs[$0] ?? [] }))
+            }),
+            acceptedLinks: memoLinksAccepted, projects: allProjects)
+
+        var referencedProjectIds = Set(issues.flatMap(\.projectIds))
         for task in factTasks { referencedProjectIds.formUnion(task.projectIds) }
         for source in sources { referencedProjectIds.formUnion(source.projectIds) }
         let projects = try referencedProjectIds.sorted().map { id in
@@ -111,7 +120,7 @@ public final class ReportFactsBuilder: @unchecked Sendable {
                            statusCutoff: periods.stateCutoff(of: range), knownAt: knownAt,
                            planRange: planRange, projects: projects, tasks: factTasks, sources: sources,
                            confirmedPlans: confirmedPlans, memoLinksAccepted: memoLinksAccepted,
-                           metrics: metrics)
+                           metrics: metrics, issues: issues.isEmpty ? nil : issues)
     }
 
     // MARK: - 제출용 주간보고
@@ -132,6 +141,10 @@ public final class ReportFactsBuilder: @unchecked Sendable {
         var normalized = facts
         normalized.generatedAt = Date(timeIntervalSince1970: 0)
         normalized.knownAt = Date(timeIntervalSince1970: 0)
+        // 이슈 묶음은 sources에서 계산한 값이다. 묶는 방법이 바뀌어도 원본이 바뀐 것은 아니다.
+        normalized.issues = nil
+        let referenced = Set(facts.tasks.flatMap(\.projectIds) + facts.sources.flatMap(\.projectIds))
+        if facts.issues != nil { normalized.projects.removeAll { !referenced.contains($0.id) } }
         let data = try StableJSON.encode(normalized)
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
@@ -199,8 +212,9 @@ public final class ReportFactsBuilder: @unchecked Sendable {
     }
 
     private func makeSources(range: DateRange, rangeActivities: [Activity],
-                             knownAt: Date) throws -> [FactSource] {
+                             knownAt: Date) throws -> (sources: [FactSource], collected: [ImportedActivityRecord]) {
         var sources: [FactSource] = []
+        var collected: [ImportedActivityRecord] = []
         let protected = try TaskDisclosurePolicy(repo: repo).protectedTaskIDs()
 
         for activity in rangeActivities {
@@ -215,7 +229,8 @@ public final class ReportFactsBuilder: @unchecked Sendable {
         for memo in try repo.memos(in: range, includingImported: true).filter({ $0.recordedAt <= knownAt }) {
             let urls = try repo.links(ownerType: .memo, ownerId: memo.id).map(\.url)
             let imported = try repo.importedActivityRecord(id: memo.id)
-            let kind: FactSourceKind = imported.map { $0.source == .github ? .github : .jira } ?? .memo
+            if let imported { collected.append(imported) }
+            let kind: FactSourceKind = imported.flatMap { FactSourceKind(rawValue: $0.source.rawValue) } ?? .memo
             sources.append(FactSource(id: FactSource.memoId(memo.id), kind: kind,
                                       revision: memo.revision, recordedAt: memo.recordedAt,
                                       workDate: memo.workDate, taskId: nil, projectIds: memo.projectIds,
@@ -239,6 +254,7 @@ public final class ReportFactsBuilder: @unchecked Sendable {
             if lhs.recordedAt != rhs.recordedAt { return lhs.recordedAt < rhs.recordedAt }
             return lhs.id < rhs.id
         }
-        return sources
+        collected.sort { ($0.occurredAt, $0.id) < ($1.occurredAt, $1.id) }
+        return (sources, collected)
     }
 }

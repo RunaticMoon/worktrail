@@ -126,7 +126,7 @@ public enum PerformanceValidator {
 
                 // REP-T09: 근거로 확인되지 않은 수치
                 let citedTexts = item.evidenceIds.compactMap { sourceById[$0]?.text }.map(normalized)
-                for token in uniqueMatches(numberPattern, in: item.text) {
+                for token in uniqueMatches(numberPattern, in: facts.removingIssueLabels(from: item.text)) {
                     let needle = normalized(token)
                     if !citedTexts.contains(where: { $0.contains(needle) }) {
                         findings.append(.init(severity: .warning, code: "unverified_number",
@@ -204,7 +204,10 @@ public enum PerformanceValidator {
                facts.task(taskId)?.projectIds == [projectId] {
                 return true
             }
-            if source.projectIds.isEmpty, source.kind == .github || source.kind == .jira {
+            // 앱이 저장소·Jira 프로젝트 이름이나 업무로 확인한 이슈의 프로젝트
+            if facts.issues?.contains(where: { $0.evidenceIds.contains(source.id) && $0.projectIds.contains(projectId)
+                && ($0.taskIds.isEmpty || !Set($0.taskIds).isDisjoint(with: item.taskIds)) }) == true { return true }
+            if source.projectIds.isEmpty, source.kind.isCollected {
                 // Imported records retain memo identities. An explicit accepted link
                 // supports only this item's task and that task's single project.
                 return facts.memoLinksAccepted.contains { link in
@@ -249,6 +252,27 @@ public enum PerformanceValidator {
                     item.text = "\(title) — \(item.text)"
                 }
                 result.sections[section].items[index] = item
+            }
+        }
+        // 이슈가 요약에서 빠지면 보고서에 반영되지 않은 것이다. 짧은 기간은 앱이 계산한 줄로 채운다.
+        if facts.periodType == .daily || facts.periodType == .weekly {
+            let cited = Set(result.sections.flatMap(\.items).flatMap(\.evidenceIds))
+            let missing = (facts.issues ?? []).filter { cited.isDisjoint(with: $0.evidenceIds) }
+            for issue in missing {
+                var item = PerformanceComposer.issueItem(issue, facts: facts)
+                var suffix = 1
+                while !used.insert("issue-\(suffix)").inserted { suffix += 1 }
+                item.itemId = "issue-\(suffix)"
+                let section = result.sections.firstIndex { section in
+                    section.items.contains { !Set($0.taskIds).isDisjoint(with: issue.taskIds) }
+                        || (!issue.projectIds.isEmpty && section.projectIds == issue.projectIds)
+                        || section.heading == PerformanceComposer.issueHeading
+                }
+                if let section { result.sections[section].items.append(item) }
+                else {
+                    result.sections.append(PerformanceSection(heading: PerformanceComposer.issueHeading,
+                                                              projectIds: [], items: [item]))
+                }
             }
         }
         if removed > 0 {

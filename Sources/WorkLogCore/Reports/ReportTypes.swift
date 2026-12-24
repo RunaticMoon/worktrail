@@ -75,10 +75,12 @@ public struct FactTask: Codable, Hashable, Sendable {
 }
 
 public enum FactSourceKind: String, Codable, Sendable {
-    case activity, memo, supplement, report, github, jira
+    case activity, memo, supplement, report, github, jira, agent
 
     /// Imported activities retain memo:<id> citations and the existing explicit task links.
-    var usesMemoIdentity: Bool { self == .memo || self == .github || self == .jira }
+    var usesMemoIdentity: Bool { self == .memo || isCollected }
+    /// 앱이 수집한 작업 기록. 직접 쓴 메모와 달리 수행한 활동의 근거다.
+    var isCollected: Bool { self == .github || self == .jira || self == .agent }
 }
 
 /// AI와 검증기가 참조하는 근거 원문. id 형식: "activity:<id>", "memo:<id>", "supplement:<id>", "report:<versionId>"
@@ -177,12 +179,15 @@ public struct ReportFacts: Codable, Hashable, Sendable {
     public var confirmedPlans: [FactPlanItem]
     public var memoLinksAccepted: [AcceptedMemoLink]
     public var metrics: ReportMetrics
+    /// GitHub·Jira 기록을 이슈 단위로 묶은 값. sources에서 계산하므로 digest에는 넣지 않는다. 없으면 nil.
+    public var issues: [FactIssue]?
 
     public init(schemaVersion: Int = 1, family: ReportFamily, periodType: PeriodType, locale: String = "ko-KR",
                 timezone: String, generatedAt: Date, range: DateRange, statusCutoff: Date, knownAt: Date,
                 planRange: DateRange? = nil, projects: [FactProject], tasks: [FactTask], sources: [FactSource],
                 confirmedPlans: [FactPlanItem] = [], memoLinksAccepted: [AcceptedMemoLink] = [],
-                metrics: ReportMetrics) {
+                metrics: ReportMetrics, issues: [FactIssue]? = nil) {
+        self.issues = issues
         self.schemaVersion = schemaVersion; self.family = family; self.periodType = periodType
         self.locale = locale; self.timezone = timezone; self.generatedAt = generatedAt; self.range = range
         self.statusCutoff = statusCutoff; self.knownAt = knownAt; self.planRange = planRange

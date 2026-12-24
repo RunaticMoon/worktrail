@@ -4,7 +4,7 @@ import Foundation
 
 /// 타임라인 항목의 종류. 상태를 정하지 않는 사건(활동 추가·연결·무효화 등)은 넣지 않는다.
 public enum TimelineEntryKind: String, Codable, Sendable {
-    case memo, taskCreated, taskStatus, projectStatus, checklistStatus, activity, github, jira
+    case memo, taskCreated, taskStatus, projectStatus, checklistStatus, activity, github, jira, agent
 }
 
 /// 날짜 화면 타임라인의 한 항목. 읽기 전용이며 임의의 시각·활동을 만들지 않는다.
@@ -118,7 +118,7 @@ public final class DayBoxService {
 
         for record in sourceActivities {
             let id = "memo:\(record.id)"
-            timeline.append(TimelineEntry(id: id, kind: record.source == .github ? .github : .jira,
+            timeline.append(TimelineEntry(id: id, kind: TimelineEntryKind(rawValue: record.source.rawValue) ?? .memo,
                 workDate: date, effectiveTime: record.occurredAt, recordedAt: record.memo.recordedAt,
                 title: record.display.title ?? record.memo.preview, detail: nil))
             orderById[id] = 0

@@ -3,7 +3,23 @@ import Crypto
 
 public enum ActivitySource: String, Codable, CaseIterable, Sendable {
     case github, jira
-    public var title: String { self == .github ? "GitHub Enterprise" : "Jira Cloud" }
+    /// Local Claude Code, Codex and opencode sessions summarized per day. It has no server connection.
+    case agent
+    public var title: String {
+        switch self {
+        case .github: return "GitHub Enterprise"
+        case .jira: return "Jira Cloud"
+        case .agent: return "AI 작업 세션"
+        }
+    }
+    /// Short label for lists, search and reports.
+    public var shortTitle: String {
+        switch self {
+        case .github: return "GitHub"
+        case .jira: return "Jira"
+        case .agent: return "AI 세션"
+        }
+    }
 }
 
 /// Connection metadata only. Tokens are kept in the separate service credential store.
@@ -58,6 +74,8 @@ public struct ActivityConnection: Codable, Equatable, Sendable {
             }
         case .jira:
             if !base.path.hasSuffix("/rest/api/3") { base.appendPathComponent("rest/api/3") }
+        case .agent:
+            throw WorkLogError.validation("AI 작업 세션은 서버 연결이 없습니다.")
         }
         return base
     }
@@ -102,6 +120,7 @@ public struct ActivityConnection: Codable, Equatable, Sendable {
             }
         case .jira:
             if let site = Self.removingSuffix("rest/api/3", from: apiBase) { urls.append(site) }
+        case .agent: break
         }
         let lowered = urls.compactMap(Self.lowercasingHost)
         urls.append(contentsOf: lowered)
@@ -153,6 +172,8 @@ public struct ActivityConnection: Codable, Equatable, Sendable {
 public struct ActivityIntegrationSettings: Codable, Equatable, Sendable {
     public var github = ActivityConnection(source: .github)
     public var jira = ActivityConnection(source: .jira)
+    /// Which local agents' sessions are summarized. nil or empty (the default) reads no session files.
+    public var agentTools: [AgentSessionTool]?
     public init() {}
     public var connections: [ActivityConnection] { [github, jira] }
 }

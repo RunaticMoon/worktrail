@@ -238,13 +238,13 @@ import WorkLogCore
     private var includesSecrets: Bool { surface.scope == .all || surface.scope == .secret }
 
     private var availableTypes: [SearchSourceType] {
-        surface.scope == .records ? [.memo, .activity, .github, .jira] : SearchSourceType.allCases
+        surface.scope == .records ? [.memo, .activity, .github, .jira, .agent] : SearchSourceType.allCases
     }
 
     private var scopedTypes: Set<SearchSourceType>? {
         switch surface.scope {
         case .all: return surface.typeFilter.map { Set([$0]) }
-        case .records: return surface.typeFilter.map { Set([$0]) } ?? Set([.memo, .activity, .github, .jira])
+        case .records: return surface.typeFilter.map { Set([$0]) } ?? Set([.memo, .activity, .github, .jira, .agent])
         case .tasks: return [.task]
         case .reports: return [.report]
         case .secret: return nil
@@ -1142,7 +1142,7 @@ import WorkLogCore
     private func editSource() {
         guard let hit = source else { return }
         switch hit.sourceType {
-        case .memo, .github, .jira:
+        case .memo, .github, .jira, .agent:
             let detail = MemoDetailModel(environment: environment)
             detail.load(id: hit.sourceId)
             sourceMemoDetail = detail
@@ -1166,7 +1166,7 @@ import WorkLogCore
         sourceMemoDetail = nil; sourceTaskDetail = nil
         do {
             switch hit.sourceType {
-            case .memo, .github, .jira: sourceBody = try environment.repo.memo(id: hit.sourceId)?.body
+            case .memo, .github, .jira, .agent: sourceBody = try environment.repo.memo(id: hit.sourceId)?.body
             case .activity: sourceBody = try environment.repo.activity(id: hit.sourceId)?.body
             case .task:
                 let detail = try environment.tasks.detail(taskId: hit.sourceId)

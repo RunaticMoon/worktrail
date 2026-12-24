@@ -65,7 +65,7 @@ public struct AITaskProfiles: Codable, Equatable, Sendable {
     public static func recommendedEffort(for type: AIJobType) -> String {
         switch type {
         case .memoTaskSuggestions, .queryPlan: return "low"
-        case .submissionWeekly, .evidenceQuiz, .groundedAnswer, .meetingSummary: return "medium"
+        case .submissionWeekly, .evidenceQuiz, .groundedAnswer, .meetingSummary, .sessionDigest: return "medium"
         case .performanceReport: return "high"
         }
     }
@@ -81,7 +81,7 @@ public struct AITaskProfiles: Codable, Equatable, Sendable {
         switch type {
         case .memoTaskSuggestions, .queryPlan, .evidenceQuiz:
             preferred = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-sol"]
-        case .submissionWeekly, .groundedAnswer, .performanceReport, .meetingSummary:
+        case .submissionWeekly, .groundedAnswer, .performanceReport, .meetingSummary, .sessionDigest:
             preferred = ["gpt-6.1-sol", "gpt-6-sol"]
         }
         for id in preferred {
