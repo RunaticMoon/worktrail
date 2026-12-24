@@ -274,13 +274,26 @@ public enum AIConnectionSummary: Equatable, Sendable {
     /// nil when the selected model is unknown, so a saved choice cannot be judged.
     private func supportedEfforts(for type: AIJobType) -> [String]? {
         if aiConnection.isDeepSeekAPI { return AIConnectionSettings.deepSeekEfforts }
+        if aiConnection.kind == .openAICompatible { return apiModel(for: type)?.supportedEfforts }
         return aiTaskProfiles.selectedModel(for: type)?.supportedEfforts
     }
+    /// The catalog entry an API request will use: the task's own model, or the one in the connection settings.
+    private func apiModel(for type: AIJobType) -> DiscoveredAIModel? {
+        let id = aiTaskProfiles[type].model ?? aiConnection.model
+        return aiTaskProfiles.models.first { $0.id == id }
+    }
     public func effortOptions(for type: AIJobType) -> [AIEffortOption] {
-        var automaticProfiles = aiTaskProfiles
-        automaticProfiles[type].effort = nil
-        let automaticEffort = (aiConnection.isDeepSeekAPI ? AIConnectionSettings.deepSeekAutomaticEffort(for: type)
-            : automaticProfiles.executionProfile(for: type).effort).map(AITaskProfiles.effortTitle) ?? "모델 기본값"
+        let automatic: String?
+        if aiConnection.isDeepSeekAPI {
+            automatic = AIConnectionSettings.deepSeekAutomaticEffort(for: type)
+        } else if aiConnection.kind == .openAICompatible {
+            automatic = apiModel(for: type)?.defaultEffort // 자동이면 강도를 보내지 않아 서버 기본값을 따른다.
+        } else {
+            var automaticProfiles = aiTaskProfiles
+            automaticProfiles[type].effort = nil
+            automatic = automaticProfiles.executionProfile(for: type).effort
+        }
+        let automaticEffort = automatic.map(AITaskProfiles.effortTitle) ?? "모델 기본값"
         var options = [AIEffortOption(id: "", title: "자동 · \(automaticEffort)")]
         options += (supportedEfforts(for: type) ?? []).map {
             AIEffortOption(id: $0, title: "\(AITaskProfiles.effortTitle($0)) (\($0))")

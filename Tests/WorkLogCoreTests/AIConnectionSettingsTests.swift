@@ -72,6 +72,16 @@ final class AIConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(SettingsModel(environment: env, credentialStore: FakeServiceCredentials()).effortSelection(for: .performanceReport), "max")
         model.aiConnection.baseURL = "https://ai.example.test/v1"
         XCTAssertEqual(model.effortOptions(for: .queryPlan).map(\.id), [""], "다른 서버의 지원 값은 추측하지 않는다")
+        model.aiConnection.model = "hosted"
+        XCTAssertTrue(model.save(), "\(model.errors)")
+        await model.refreshModels(provider: HostedCatalog())
+        XCTAssertEqual(model.effortOptions(for: .queryPlan).map(\.id), ["", "none", "high"])
+        XCTAssertEqual(model.effortOptions(for: .queryPlan).first?.title, "자동 · 없음", "자동은 서버 기본값이다")
+        model.setEffort("max", for: .queryPlan)
+        XCTAssertFalse(model.save())
+        model.setEffort("high", for: .queryPlan)
+        model.setEffort("", for: .performanceReport)
+        XCTAssertTrue(model.save(), "\(model.errors)")
     }
     @MainActor func testSavingConnectionCancelsRunningProviderAndStartsNewWork() async throws {
         let root = root()
@@ -209,5 +219,12 @@ private actor WaitingConnectionProvider: AIProvider {
         cancelCount += 1
         gate?.resume(); gate = nil
         cancelled.fulfill()
+    }
+}
+
+private struct HostedCatalog: AIModelCatalogProvider {
+    func listAvailableModels() async throws -> [DiscoveredAIModel] {
+        [DiscoveredAIModel(id: "first", title: "first", supportedEfforts: ["low"]),
+         DiscoveredAIModel(id: "hosted", title: "hosted", supportedEfforts: ["none", "high"], defaultEffort: "none")]
     }
 }
