@@ -208,6 +208,19 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         XCTAssertEqual(models.first?.isDefault, true)
         XCTAssertEqual(models.first?.supportedEfforts, [])
     }
+    func testModelDiscoveryReadsEffortsThatHostingServersAdd() async throws {
+        let settings = AIConnectionSettings(kind: .openAICompatible, baseURL: "https://ai.example.test/v1", model: "a")
+        let credentials = FakeServiceCredentials()
+        try credentials.write("fake-key", account: settings.credentialAccount())
+        let transport = FakeCompatibleTransport(responses: [ChatGPTHTTPResponse(status: 200, body: Data(#"""
+            {"data":[{"id":"a","capabilities":{"supported_reasoning_efforts":["none","low","high"]}},
+                     {"id":"b","reasoning":{"default_effort":"none","disable":{"reasoning_effort":"none"},"supported_efforts":["low","high","max"]}},
+                     {"id":"c","reasoning":true,"capabilities":["chat"]}]}
+            """#.utf8))])
+        let models = try await OpenAICompatibleProvider(settings: settings, credentials: credentials, transport: transport).listAvailableModels()
+        XCTAssertEqual(models.map(\.supportedEfforts), [["none", "low", "high"], ["none", "low", "high", "max"], []])
+        XCTAssertEqual(models.map(\.defaultEffort), [nil, "none", nil])
+    }
 }
 
 final class FakeServiceCredentials: ServiceCredentialStore, @unchecked Sendable {

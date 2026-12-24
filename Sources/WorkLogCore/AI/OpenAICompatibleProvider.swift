@@ -46,8 +46,18 @@ public actor OpenAICompatibleProvider: AIProvider, AIModelCatalogProvider {
         var seen = Set<String>()
         return models.compactMap { item in
             guard let id = item["id"]?.stringValue, !id.isEmpty, seen.insert(id).inserted else { return nil }
-            return DiscoveredAIModel(id: id, title: id, isDefault: id == settings.model)
+            return DiscoveredAIModel(id: id, title: id, isDefault: id == settings.model, supportedEfforts: Self.efforts(item),
+                                     defaultEffort: item["reasoning"]?["default_effort"]?.stringValue)
         }
+    }
+    /// The standard model list has no effort field; servers that host several models add their own.
+    static func efforts(_ model: JSONValue) -> [String] {
+        let listed = model["capabilities"]?["supported_reasoning_efforts"] ?? model["reasoning"]?["supported_efforts"]
+        var efforts = (listed?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
+        if !efforts.isEmpty, let off = model["reasoning"]?["disable"]?["reasoning_effort"]?.stringValue, !efforts.contains(off) {
+            efforts.insert(off, at: 0)
+        }
+        return efforts
     }
     public func run(_ input: AIJobInput) async throws -> AIJobOutput {
         guard jobs[input.jobId] == nil else { throw AIProviderError(.protocolMismatch, "동일한 AI 작업이 이미 진행 중입니다.") }
