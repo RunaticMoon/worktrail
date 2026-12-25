@@ -2,6 +2,14 @@
 
 실제 macOS 화면과 키보드 동선을 확인하는 가짜 데이터 전용 도구다. 스크립트가 있다는 사실이나 구문 검사 통과를 GUI 검증 성공으로 간주하지 않는다. 각 실행의 종료 코드, JSON, 스크린샷을 함께 확인한다.
 
+## 이 Mac에서 빠르게 보기
+
+`baton`이 설치된 Mac에서는 `baton screen`이 `.baton/screen.json`대로 fixture 앱을 빌드해 띄우고, 누르고 입력한 뒤 이미지와 요소 목록을 돌려준다. 권한과 Maclab이 필요 없고 화면이 잠겨 있어도 된다. 전역 핫키, OS 알림, 한글 조합 입력, 다른 앱과의 전환은 확인하지 못하므로 아래 도구를 쓴다.
+
+```sh
+baton screen --state all --theme light,dark "key cmd+2" "shot 업무"
+```
+
 ## 업무 알림 전환 회귀
 
 `swift build --build-tests` 뒤 `bash scripts/maclab/run-task-navigation-check.sh`는 실제 AppController와 Core 모델을 가짜 저장소로 검사한다. 전역 핫키는 대역이며 화면·OS 알림·IME 검증을 대신하지 않는다.

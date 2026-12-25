@@ -1,0 +1,8 @@
+{
+  "build": "swift build --disable-sandbox --product WorkLogApp",
+  "app": ".build/debug/WorkLogApp",
+  "id": "dev.worklog.UIReview",
+  "args": ["--ui-test-fixture", "{state}"],
+  "states": ["few", "empty", "many"],
+  "sizes": ["1280x800", "960x640"]
+}
