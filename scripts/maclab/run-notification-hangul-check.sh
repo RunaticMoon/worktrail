@@ -369,6 +369,9 @@ if [[ -z "$INPUT_SOURCE_ORIGINAL" ]]; then
 fi
 snapshot_fixture_temp_dirs
 rm -f "$STATE_DIR/stop" "$STATE_DIR/abort.reason"
+# Set only after the strict first probe, so a run never starts on recent input.
+SCREEN_SAFETY_OWN_INPUT_FILE="$STATE_DIR/own-input.log"
+: > "$SCREEN_SAFETY_OWN_INPUT_FILE"
 screen_safety_watch "$STATE_DIR/child.pid" "$STATE_DIR/app.pid" "$STATE_DIR/abort.reason" "$STATE_DIR/stop" &
 WATCHDOG_PID=$!
 
@@ -482,7 +485,7 @@ run_scenario() {
     helper_json="$STATE_DIR/scenario-$id.helper.json"
     helper_args=(-l JavaScript "$HELPER_SCRIPT" --pid "$(cat "$STATE_DIR/app.pid")" --action "$helper_action")
     if [[ "$compose" == true ]]; then helper_args+=(--compose-hangul); fi
-    helper_args+=(--screenshot-dir "$OUTPUT_DIR/screenshots")
+    helper_args+=(--screenshot-dir "$OUTPUT_DIR/screenshots" --input-log "$SCREEN_SAFETY_OWN_INPUT_FILE")
     rc=0
     if run_child osascript "${helper_args[@]}" >"$helper_json" 2>"$STATE_DIR/scenario-$id.stderr"; then
         rc=0
