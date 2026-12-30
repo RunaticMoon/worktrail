@@ -28,6 +28,9 @@ OS 권한 요청이 실패하면 자동 우회하지 않는다. 콜백만 검사
 
 - `screen-safety-guard.sh`는 다른 maclab 스크립트에서도 source해 쓸 수 있는 공용 가드다. 화면 잠금 해제·콘솔 세션·`HIDIdleTime` 300초 이상을 확인한 뒤에만 화면 조작을 시작한다. 실행 중에는 0.25초 간격으로 감시해 잠금이나 사용자 입력(`HIDIdleTime`이 300초 미만으로 초기화)을 감지하면 기록된 자식·앱 프로세스에 종료 신호를 보내고 사유를 남긴다. `bash scripts/maclab/screen-safety-guard.sh check`로 단독 확인할 수 있다(0=안전, 2=차단).
 - 실행 명령은 시작할 때 `caffeinate`로 화면을 깨우고 끝날 때까지 켜 둔다. 암호를 요구하지 않는 화면 꺼짐 잠금은 이때 풀리고, 암호가 필요한 잠금은 풀지 않고 `SCREEN_LOCKED`로 끝난다.
+- 집중 모드(방해 금지)가 켜져 있으면 배너가 뜨지 않아 `SYNTHETIC_NOTIFICATION_NOT_VISIBLE`(blocked)로 끝난다. 실행 전에 제어 센터에서 끈다. 스크립트는 집중 모드를 바꾸지 않는다.
+- 검사가 보내는 키·클릭도 `HIDIdleTime`을 초기화한다. helper가 보낸 시각을 기록하고(`--input-log`), 가드는 그 순간의 입력만 제외한다. 그 밖의 입력은 전처럼 중단시킨다.
+- 2026-12-30 실제 실행: `cancel`은 앱 활성화·키 입력·초기 내용 확인까지 통과하고 집중 모드 때문에 알림 단계에서 `blocked`. 실제 알림 클릭과 한글 조합은 아직 확인하지 못했다.
 - 종료 코드는 모두 통과 0, 실패 또는 정리 실패 1, 하나라도 `blocked`면 2다. `blocked`는 절대 `passed`로 세지 않으며, 전체 `status`도 이를 반영한다. 정상 종료·실패·사용자 입력 중단·`INT`/`TERM`/`HUP` 시 입력 소스를 처음 값으로 되돌리고 검토용 앱 프로세스·번들·새로 생긴 `WorkLog-UI-many-*` 임시 데이터를 지운다. 결과 JSON과 스크린샷은 유지한다.
 - 같은 시각에 두 실행이 겹치지 않도록 `$HOME/.local/state/worktrail-notification-hangul.lock`으로 잠근다. 다른 실행이 살아 있으면 아무것도 건드리지 않고 네 시나리오 모두 `RUNNER_ALREADY_RUNNING`(blocked, 종료 코드 2)으로 끝난다. 소유 프로세스가 없는 오래된 잠금은 이어받는다.
 - `bash scripts/maclab/test-notification-hangul-check.sh`는 화면을 건드리지 않는 검증이다. 문법, 잠금·유휴 5분 미만 차단, 사용자 입력 중단·정리, 시그널 정리, 동시 실행 차단, `blocked` JSON 집계를 가짜 명령·가짜 `HOME`/`TMPDIR`로 확인한다.
