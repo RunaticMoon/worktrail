@@ -461,7 +461,7 @@
 - **화면**: 업무 상세·중첩 편집창·마감 알림 전환 (`AppController`, `KeyboardNavigation`, `TaskDetailScreen`, `TaskEditingSheets`, `SecretsModel`, 문서)
 - **파일:줄**: `Sources/WorkLogApp/KeyboardNavigation.swift:183-198`, `Sources/WorkLogApp/AppController.swift:427-495`, `Sources/WorkLogApp/TaskDetailScreen.swift:352-354`, `Sources/WorkLogApp/TaskEditingSheets.swift:187-189`, `Sources/WorkLogCore/Presentation/SecretsModel.swift:356-364`, `scripts/maclab/task-navigation-check.swift:232-236`, `326-331`
 - **문제**: 알림 활성화 중 `NSApp.keyWindow`가 nil이거나 다른 창이 되면 `keyWindow`만 보던 한글 IME 조합 판정이 조합을 놓칠 수 있었음. 업무 전환(`AppController`)은 이미 메인 창+시트 체인을 보도록 수정돼 있었지만 `TaskDetailScreen`·`TaskEditingSheets`의 저장·취소 가드는 `keyWindow`만 확인했음. `SecretsModel.copyRow` 문구와 `docs/ux-flows.md §3.8` 예시가 서로 달랐음(코드가 설정 시간·조건을 정확히 설명).
-- **근거**: 코드 근거·회귀 테스트 (`TaskNotificationNavigationPolishTests` 5개 통과, 소스 불변식·복사 문구·문서 정합성 포함; 헤드리스 G1~G4는 컴파일 실패로 미실행, 실제 알림 클릭·실제 한글 IME 조합은 미검증)
+- **근거**: 코드 근거·회귀 테스트 (`TaskNotificationNavigationPolishTests` 5개 통과, 소스 불변식·복사 문구·문서 정합성 포함; 2026-12-30 KST 헤드리스 11그룹 통과, 실제 알림 클릭·실제 한글 IME 조합은 화면 잠금으로 실행 못 함)
 - **영향**: 알림 클릭 시 편집 중 한글 조합·초안을 잃거나 다른 업무로 전환될 위험, 복사 안내 문서와 실제 문구 불일치.
 - **제안(반영 완료)**: 공용 `worklogMainWindowChainHasMarkedText()`를 추가해 키 창 상태와 무관하게 모든 메인 창과 `attachedSheet` 체인에서만 조합을 검사(체인 밖 키 창·패널은 무시)하고 `AppController`·`TaskDetailScreen`·`TaskEditingSheets`가 같은 판정을 사용. 조합 중 알림 요청 보류·첫 요청 유지·조합 종료 후 공통 경로 재진입·상세 닫기/재시작 시 대기 취소를 유지. 헤드리스 G1·G4에 공용 판정 확인 추가. `ux-flows.md §3.8`을 실제 복사 문구("복사했습니다. N초 후 같은 복사 항목이 남아 있을 때만 지웁니다.", 값·key 미표시)에 맞추고 `ux-verification.md`·`task-notification-navigation.md`를 최신 코드·검증 결과로 갱신. Core 계약(`Models.swift` 등)·기존 DB Migration SQL은 변경하지 않음.
 
@@ -470,7 +470,7 @@
 ### [낮음] 후속 후보 — 추후 관찰·검토 대상
 - Cycle 8 교차 검토에서 남았던 `MeetingAudioViews.swift` 잔여 `.foregroundStyle(.orange)` 경고와 `CapturePanel`·`SearchPanel`·`SecretsScreen`·`SecretEditorView` 960pt/VoiceOver/대비 높이기 점검 항목은 Cycle 9에서 처리했다.
 - 실제 화면 렌더링·VoiceOver 발화·한글 IME 조합·200% 글자 확대·대비 높이기 실제 전환은 Cycle 9에서 자동 검증하지 못했으므로, 다음 GUI 검증 세션에서 확인할 후속 후보다.
-- Cycle 10에서도 실제 화면 렌더링·VoiceOver 실제 발화·한글 IME 조합(알림 클릭 중 포함)·200% 글자 확대·대비 높이기 실제 전환·실제 키보드/포커스 이동·실제 macOS 알림 클릭은 실행하지 못했다. 헤드리스 G1~G4(`scripts/maclab/run-task-navigation-check.sh`)는 `MeetingCohereEngine.swift`의 `FluidAudio` import가 요구하는 `MachTaskSelfWrapper` 모듈을 검사 빌드 입력에 추가하지 않아 컴파일 단계에서 실패하므로, 다음 GUI 검증 세션에서 확인할 후속 후보다.
+- 2026-12-30 KST 재검증: `bash scripts/maclab/run-task-navigation-check.sh` exit 0으로 11그룹 전체 통과(업무 전환 7그룹 + IME 대기 G1~G4). `bash scripts/maclab/run-meeting-fake-audio-check.sh` exit 0으로 가짜 음성 검사 통과 5·실패 0·실행 못 함 3(실제 마이크·설치 모델 정확도·화면 확인). `bash scripts/maclab/run-notification-hangul-check.sh --output-dir /tmp/worklog-notification-hangul-20261230-1325`는 화면 잠금(`SCREEN_LOCKED`)으로 종료 코드 2, 통과 0·실패 0·실행 못 함 4(`cancel`·`discard`·`same`·`hangul`)였다. 실제 화면 렌더링·VoiceOver 실제 발화·한글 IME 조합(알림 클릭 중 포함)·200% 글자 확대·대비 높이기 실제 전환·실제 키보드/포커스 이동·실제 macOS 알림 클릭은 실행하지 못했으며 다음 GUI 검증 세션에서 확인할 후속 후보다.
 
 ---
 

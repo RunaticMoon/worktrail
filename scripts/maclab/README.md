@@ -20,7 +20,16 @@ baton screen --state all --theme light,dark "key cmd+2" "shot 업무"
 osascript -l JavaScript scripts/maclab/task-notification-navigation-check.js --pid <fixture-pid> --action cancel
 ```
 
-OS 권한 요청이 실패하면 자동 우회하지 않는다. 콜백만 검사하려면 앱에 추가로 `--ui-test-task-notification-dispatch callback`, helper에 `--dispatch callback`을 명시한다. 콜백 모드는 계속 `/tmp/worktrail-issue-52-review`의 번들을 사용한다. 결과의 `actualNotificationClicked`와 `callbackInvoked`를 구분해 기록한다. 실행 결과와 남은 검증은 [업무 알림 보호 문서](../../docs/task-notification-navigation.md)를 따른다.
+OS 권한 요청이 실패하면 자동 우회하지 않는다. 콜백만 검사하려면 앱에 추가로 `--ui-test-task-notification-dispatch callback`, helper에 `--dispatch callback`을 명시한다. 콜백 모드는 계속 `/tmp/worktrail-issue-52-review`의 번들을 사용한다. 결과의 `actualNotificationClicked`와 `callbackInvoked`를 구분해 기록한다. `--compose-hangul`은 `--action cancel`과 함께 두벌식 한국어 입력 소스로 `하`를 조합한 뒤 알림을 클릭하는 검사에 쓰고, `--screenshot-dir DIR`은 fixture 창 스크린샷을 남긴다. 실행 결과와 남은 검증은 [업무 알림 보호 문서](../../docs/task-notification-navigation.md)를 따른다.
+
+### 알림·한글 조합 반복 검사
+
+`bash scripts/maclab/run-notification-hangul-check.sh [--output-dir DIR]`는 검토용 DEBUG 번들(`dev.worklog.TaskNavigationReview`)을 `$HOME/.local/state/worktrail-issue-52-review/TaskNavigationReview.app`에 만들고 네 시나리오를 각각 새 프로세스로 실행한다: 실제 OS 알림 클릭 `cancel`, `discard`, `same`과 두벌식 한글 조합 중 `cancel` 알림 클릭(`--compose-hangul`). `baton screen`은 쓰지 않는다. 결과는 지정 출력 디렉터리의 `results.json`과 `screenshots/`에 남고, 기본 출력은 저장소 밖 `$HOME/.local/state/worktrail-notification-hangul/<KST 시각>-<pid>`다.
+
+- `screen-safety-guard.sh`는 다른 maclab 스크립트에서도 source해 쓸 수 있는 공용 가드다. 화면 잠금 해제·콘솔 세션·`HIDIdleTime` 300초 이상을 확인한 뒤에만 화면 조작을 시작한다. 실행 중에는 0.25초 간격으로 감시해 잠금이나 사용자 입력(`HIDIdleTime`이 300초 미만으로 초기화)을 감지하면 기록된 자식·앱 프로세스에 종료 신호를 보내고 사유를 남긴다. `bash scripts/maclab/screen-safety-guard.sh check`로 단독 확인할 수 있다(0=안전, 2=차단).
+- 종료 코드는 모두 통과 0, 실패 또는 정리 실패 1, 하나라도 `blocked`면 2다. `blocked`는 절대 `passed`로 세지 않으며, 전체 `status`도 이를 반영한다. 정상 종료·실패·사용자 입력 중단·`INT`/`TERM`/`HUP` 시 입력 소스를 처음 값으로 되돌리고 검토용 앱 프로세스·번들·새로 생긴 `WorkLog-UI-many-*` 임시 데이터를 지운다. 결과 JSON과 스크린샷은 유지한다.
+- 같은 시각에 두 실행이 겹치지 않도록 `$HOME/.local/state/worktrail-notification-hangul.lock`으로 잠근다. 다른 실행이 살아 있으면 아무것도 건드리지 않고 네 시나리오 모두 `RUNNER_ALREADY_RUNNING`(blocked, 종료 코드 2)으로 끝난다. 소유 프로세스가 없는 오래된 잠금은 이어받는다.
+- `bash scripts/maclab/test-notification-hangul-check.sh`는 화면을 건드리지 않는 검증이다. 문법, 잠금·유휴 5분 미만 차단, 사용자 입력 중단·정리, 시그널 정리, 동시 실행 차단, `blocked` JSON 집계를 가짜 명령·가짜 `HOME`/`TMPDIR`로 확인한다.
 
 ## 준비와 실행
 
@@ -120,10 +129,13 @@ Task는 가짜 진행 기록 추가, 보고서는 편집·저장·계획 확인�
 
 ```sh
 scripts/maclab/run-meeting-stt-check.sh
+scripts/maclab/run-meeting-fake-audio-check.sh
 scripts/maclab/run-meeting-recording-recovery-check.sh
 scripts/maclab/run-meeting-termination-check.sh
 osascript -l JavaScript scripts/maclab/meeting-ui-check.js --fixture many
 ```
+
+`run-meeting-fake-audio-check.sh`는 합성/픽스처 음성으로 녹음 이후 전사 → 저장 → 재열기와 오류 안내·복구를 headless로 검사하고 항목별 `passed`/`failed`/`not_run` JSON을 남깁니다. 실제 마이크·설치 모델 정확도·화면 표시는 `remainingManualChecks`로 남기며, `test-meeting-fake-audio-check.sh`가 문법과 경로·JSON 구분을 검증합니다.
 
 UI helper는 잠금 해제된 Mac에서 `dev.worklog.UIReview` 번들과 실제 `--ui-test-fixture many` 실행 인자를 모두 검사합니다. 회의록 키보드 이동, 가짜 회의 생성·키보드 편집·⌘S 저장, 화면 이동 후 편집 보존, 삭제·복구를 확인합니다. 마이크·모델 다운로드·로그인·AI 요약 버튼은 누르지 않습니다. 잠긴 화면에서는 `MAC_SCREEN_LOCKED`로 중단하며 기능 검증 통과로 세지 않습니다. 실제 실행 결과와 한글 IME·실제 마이크·기업 계정 검증 여부는 별도로 기록해야 합니다.
 
