@@ -11,6 +11,25 @@
 SCREEN_SAFETY_MIN_IDLE_SECONDS=300
 SCREEN_SAFETY_POLL_SECONDS=0.25
 
+# Synthetic events reset HIDIdleTime too. A running check may set
+# SCREEN_SAFETY_OWN_INPUT_FILE and append "b <epoch>" before and "e <epoch>" after
+# each event it sends. Only a last input inside such an interval is its own; any
+# other input still aborts. An unfinished "b" counts for at most two seconds.
+screen_safety_own_input() {
+    [[ -n "${SCREEN_SAFETY_OWN_INPUT_FILE:-}" && -f "$SCREEN_SAFETY_OWN_INPUT_FILE" ]] || return 1
+    perl -MTime::HiRes=time -e '
+        my $last = time - $ARGV[0]; my ($begin, $own) = (undef, 0); my $slack = 0.35;
+        open(my $f, "<", $ARGV[1]) or exit 1;
+        while (<$f>) {
+            next unless /^([be]) ([0-9.]+)$/;
+            if ($1 eq "b") { $begin = $2; }
+            elsif (defined $begin) { $own = 1 if $last >= $begin - $slack && $last <= $2 + $slack; undef $begin; }
+        }
+        $own = 1 if defined $begin && $last >= $begin - $slack && $last <= $begin + 2;
+        exit($own ? 0 : 1);
+    ' "$1" "$SCREEN_SAFETY_OWN_INPUT_FILE"
+}
+
 screen_safety_probe() {
     SCREEN_SAFETY_SAFE=0
     SCREEN_SAFETY_REASON=""
@@ -61,7 +80,8 @@ JXA
     fi
     SCREEN_SAFETY_IDLE_SECONDS="$(awk -v ns="$ns" 'BEGIN { printf "%.3f", ns / 1000000000 }')"
     if ! awk -v idle="$SCREEN_SAFETY_IDLE_SECONDS" -v minimum="$SCREEN_SAFETY_MIN_IDLE_SECONDS" \
-        'BEGIN { exit (idle >= minimum ? 0 : 1) }'; then
+        'BEGIN { exit (idle >= minimum ? 0 : 1) }' \
+        && ! screen_safety_own_input "$SCREEN_SAFETY_IDLE_SECONDS"; then
         SCREEN_SAFETY_REASON="IDLE_UNDER_THRESHOLD"
         return 1
     fi

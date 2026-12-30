@@ -176,6 +176,22 @@ FAKE_IDLE_NS=300000000000
 run_guard
 assert_guard true none 0
 
+# 1b. Only input inside the check's own marks is ignored; other input still blocks.
+new_case guard-own-input
+printf '1 1 0\n' > "$FAKE_SESSION_FILE"
+FAKE_IDLE_NS=0
+export SCREEN_SAFETY_OWN_INPUT_FILE="$CASE/own-input.log"
+perl -MTime::HiRes=time -e 'printf "b %.3f\n", time' > "$SCREEN_SAFETY_OWN_INPUT_FILE"
+run_guard
+assert_guard true none 0
+perl -MTime::HiRes=time -e 'printf "b %.3f\ne %.3f\n", time - 5, time - 4.9' > "$SCREEN_SAFETY_OWN_INPUT_FILE"
+run_guard
+assert_guard false IDLE_UNDER_THRESHOLD 2
+perl -MTime::HiRes=time -e 'printf "b %.3f\n", time - 5' > "$SCREEN_SAFETY_OWN_INPUT_FILE"
+run_guard
+assert_guard false IDLE_UNDER_THRESHOLD 2
+unset SCREEN_SAFETY_OWN_INPUT_FILE
+
 # 2. Runner writes blocked JSON and does not launch/build when locked.
 new_case runner-locked
 printf '1 1 1\n' > "$FAKE_SESSION_FILE"

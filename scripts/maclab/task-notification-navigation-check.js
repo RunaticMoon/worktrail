@@ -50,7 +50,7 @@ function run(args) {
     var started = Number($.NSProcessInfo.processInfo.systemUptime), stage = 'fixture_guard';
     var result = {ok: false, checks: {}, actualNotificationClicked: false, callbackInvoked: false,
         realDataRead: false, composeHangul: false};
-    var pid, app, ax, events, action, usesCallback, composeHangul = false, screenshotDir = null, automation;
+    var pid, app, ax, events, action, usesCallback, composeHangul = false, screenshotDir = null, inputLog = null, automation;
     var taskA = '여러 프로젝트에 함께 적용하는 배포 파이프라인 개선과 긴 한국어 업무명 표시·줄바꿈 검증';
     var taskB = '검색 결과에서 원문을 확인하고 입력하던 검색 조건으로 돌아오는 흐름 점검';
     var activity = 'WorkLog issue 52 synthetic activity for task A';
@@ -66,7 +66,14 @@ function run(args) {
         while (Number($.NSProcessInfo.processInfo.systemUptime) < until);
         throw new Error(code);
     }
-    function front() { return Number($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier) === pid; }
+    // Ask the app itself: NSWorkspace can return a stale value in osascript.
+    function front() { return Number(ObjC.unwrap(navigationRead(ax, 'AXFrontmost'))) === 1; }
+    function activateFixture() {
+        // macOS may ignore activateWithOptions while another app is in front.
+        app.activateWithOptions(3);
+        $.AXUIElementSetAttributeValue(ax, $('AXFrontmost'), $.kCFBooleanTrue);
+        return front();
+    }
     function windows() { return navigationArray(navigationRead(ax, 'AXWindows')); }
     function detailRoots() {
         var queue = windows(), roots = [], visited = 0;
@@ -96,8 +103,26 @@ function run(args) {
         }
         need(queue.length === 0, 'FIXTURE_AX_TRAVERSAL_LIMIT'); return null;
     }
+    // The screen guard ignores only input sent between these two marks.
+    function mark(kind) {
+        if (!inputLog) return;
+        var handle = $.NSFileHandle.fileHandleForWritingAtPath($(inputLog));
+        need(!handle.isNil(), 'INPUT_LOG_UNAVAILABLE');
+        handle.seekToEndOfFile;
+        handle.writeData($(kind + ' ' + Number($.NSDate.date.timeIntervalSince1970).toFixed(3) + '\n')
+            .dataUsingEncoding($.NSUTF8StringEncoding));
+        handle.closeFile;
+    }
+    function send(input) { mark('b'); try { input(); } finally { mark('e'); } }
+    function clickPoint(point) {
+        send(function () {
+            [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp].forEach(function (type) {
+                $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, type, point, $.kCGMouseButtonLeft));
+            });
+        });
+    }
     function key(code, modifiers) {
-        need(front(), 'FIXTURE_NOT_FOREGROUND'); events.keyCode(code, {using: modifiers || []}); pause();
+        need(front(), 'FIXTURE_NOT_FOREGROUND'); send(function () { events.keyCode(code, {using: modifiers || []}); }); pause();
     }
     function currentInputSourceID() {
         return navigationString(ObjC.castRefToObject($.TISGetInputSourceProperty(
@@ -138,8 +163,7 @@ function run(args) {
         var width = coordinate('AXSize', 'width'), height = coordinate('AXSize', 'height');
         need(width > 0 && height > 0, 'BUTTON_BOUNDS_EMPTY');
         var point = $.CGPointMake(x + width / 2, y + height / 2);
-        $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseDown, point, $.kCGMouseButtonLeft));
-        $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseUp, point, $.kCGMouseButtonLeft));
+        clickPoint(point);
         pause();
     }
     function checklistField() { return find('AXTextField', 'task-detail-checklist-input'); }
@@ -188,8 +212,7 @@ function run(args) {
         var position = marker.position(), size = marker.size();
         need(position.length === 2 && size.length === 2 && size[0] > 0 && size[1] > 0, 'NOTIFICATION_BOUNDS_MISSING');
         var point = $.CGPointMake(position[0] + size[0] / 2, position[1] + size[1] / 2);
-        $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseDown, point, $.kCGMouseButtonLeft));
-        $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseUp, point, $.kCGMouseButtonLeft));
+        clickPoint(point);
         result.actualNotificationClicked = true;
         waitFor(front, 'NOTIFICATION_DID_NOT_ACTIVATE_FIXTURE');
     }
@@ -207,6 +230,10 @@ function run(args) {
                 need(!screenshotDir && typeof args[argIndex + 1] === 'string' && args[argIndex + 1].length > 0,
                     'SCREENSHOT_ARGUMENT');
                 screenshotDir = args[argIndex + 1]; argIndex += 2;
+            } else if (args[argIndex] === '--input-log') {
+                need(!inputLog && typeof args[argIndex + 1] === 'string' && args[argIndex + 1].length > 0,
+                    'INPUT_LOG_ARGUMENT');
+                inputLog = args[argIndex + 1]; argIndex += 2;
             } else throw new Error('ARGUMENTS');
         }
         need(!composeHangul || action === 'cancel', 'COMPOSE_ACTION');
@@ -238,7 +265,7 @@ function run(args) {
         need(Boolean($.AXIsProcessTrusted()), 'ACCESSIBILITY_UNAVAILABLE');
         ax = $.AXUIElementCreateApplication(pid); $.AXUIElementSetMessagingTimeout(ax, 0.5);
         events = Application('System Events');
-        app.activateWithOptions(3); waitFor(front, 'FIXTURE_NOT_ACTIVE');
+        waitFor(activateFixture, 'FIXTURE_NOT_ACTIVE');
         waitFor(function () { return find(null, taskA); }, 'INITIAL_TASK_A_MISSING');
         showChecklist();
         var before = snapshot();
@@ -259,7 +286,7 @@ function run(args) {
             need(Number($.AXUIElementSetAttributeValue(hangulEditor, $('AXFocused'), $.kCFBooleanTrue)) === 0,
                 'EDITOR_FOCUS_FAILED');
             pause();
-            events.keyCode(5); delay(0.15); events.keyCode(40); delay(0.25);
+            send(function () { events.keyCode(5); }); delay(0.15); send(function () { events.keyCode(40); }); delay(0.25);
             var composedValue = navigationText(hangulEditor, 'AXValue');
             need(composedValue.slice(-1) === '하', 'HANGUL_COMPOSITION_NOT_ENTERED');
             capture('composing');
