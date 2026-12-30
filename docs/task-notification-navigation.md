@@ -23,6 +23,7 @@ DB·마이그레이션·Secret·AI 입력 계약은 바꾸지 않는다. #50의 
 - 배포 도구 `python3 -m unittest discover -s distribution/tests -v`: 60개 중 55개 통과, 환경 조건에 따른 5개 skip. 실제 사용자 Keychain을 검사하지 않았다.
 - `bash scripts/maclab/run-task-navigation-check.sh`: 실제 `AppController`와 모델의 헤드리스 통합 회귀. 기존 기록은 7그룹 통과이며, 취소 후 A 저장, 명시적 폐기, 동일 선택, 중첩 업무 정보 편집의 A 귀속, 부모 초안 재확인, 첫 대기 대상 유지/닫기 정리, 조회 실패 재시도를 검사했다. 이후 G1~G4(키 창이 아닌 메인 창의 조합 중 업무 열기 보류, 중첩 편집창 닫힘 뒤 조합 종료 시 재개, 조합 대기 중 상세 닫기 시 대기 취소, 업무 편집창 밖 패널의 조합은 이동을 막지 않음)를 화면 없는 가짜 텍스트 편집기로 검사하는 11그룹이 추가되어 있다. 앱 진입점과 실제 전역 핫키 어댑터만 테스트 대역으로 바꾸며 네트워크를 차단한다. Cycle 10 비대화형 셸에서는 중첩 `sandbox-exec` 제한 때문에 샌드박스 밖에서 다시 실행했으나, 검사 빌드가 `MeetingCohereEngine.swift:3`의 `import FluidAudio`가 요구하는 `MachTaskSelfWrapper` 모듈을 찾지 못해 컴파일 단계에서 실패(exit 1)했고 11그룹을 실행하지 못했다(실행 못 함). 실제 창·알림·실제 IME 입력은 이 검사에서도 실행하지 않는다.
 - 2026-12-24 KST Cycle 10 재검증: `swift build --build-tests --disable-sandbox` exit 0, `swift test --disable-sandbox` **1,373개 실행·실패 0**(신규 `TaskNotificationNavigationPolishTests` 5개 포함), `scripts/check-macos.sh` 11단계 전체 통과(206초). 이 검사들은 빌드·Core 회귀·배포 도구 검사이며 실제 창·알림·실제 IME 입력을 실행하지 않는다.
+- 2026-12-30 KST 재검증: `bash scripts/maclab/run-task-navigation-check.sh` exit 0, **11그룹 전체 통과**(기존 업무 전환 7그룹 + IME 대기 G1~G4). 클린 작업 트리에서 `WorkLogApp` 디버그 빌드를 먼저 수행한 뒤 헤드리스 검사가 11그룹을 모두 통과했다. 실제 창·OS 알림·실제 IME 입력은 이 검사에 포함되지 않는다.
 
 ### 화면·알림 확인 범위
 
@@ -55,6 +56,17 @@ OS 알림을 사용할 수 없는 검증 환경에는 명시적 `--ui-test-task-
 이 실패 기록은 `b0a50df`(v0.16.2) 리뷰 번들에서의 관찰이다. 이후 `97c9496`·`305c7b3`·`144bbe8`에서 알림 업무 열기의 공통 경로가 한글 조합을 보류하도록 보완했다. `AppController.taskEditorHasMarkedText`는 키 창 상태와 무관하게 모든 메인 창(`worklog.main.window`)과 첨부 시트(`attachedSheet`) 체인에서 `hasMarkedText()`를 확인하며(체인 밖의 키 창·패널 조합은 무시한다), 업무 상세·중첩 편집창의 저장·취소 가드도 공용 `worklogMainWindowChainHasMarkedText()`로 같은 판정을 쓴다(`KeyboardNavigation.swift:188`, `AppController.swift:432-437`, `TaskDetailScreen.swift:352-354`, `TaskEditingSheets.swift:187-189`). 조합 중이면 첫 요청을 `deferredTaskNavigation`에 유지하고 조합이 끝날 때까지 기다렸다가 공통 `resumeDeferredTaskNavigation()`으로 재진입한다. 업무 상세를 닫거나 재시작하면 대기를 취소한다. 조합이 끝나기 전에는 모델 입력이나 업무 선택을 바꾸지 않는다.
 
 이 대기 경로는 화면 없는 가짜 텍스트 편집기·가짜 메인 창·DEBUG override를 쓰는 헤드리스 G1~G4 검사와 Core 소스 불변식 회귀 테스트(`TaskNotificationNavigationPolishTests`)로 검사한다. G1~G4는 `scripts/maclab/task-navigation-check.swift:232-236`, `326-331`에 공용 판정 확인을 포함해 추가되어 있으나, 이번 비대화형 셸에서는 중첩 `sandbox-exec` 제한을 피해 샌드박스 밖에서 재실행했을 때 검사 빌드가 `MachTaskSelfWrapper` 모듈을 찾지 못해 컴파일 단계에서 실패(exit 1)했고 11그룹을 실행하지 못했다(실행 못 함). Core 회귀 테스트는 `swift test`로 실행했고 5개 모두 통과했다. **실제 macOS 알림 클릭과 실제 한글 IME 조합 입력으로 현재 코드의 대기 경로를 재실행한 결과는 없으며 이번 비대화형 세션에서 실행하지 못했다(실행 못 함: GUI 세션·TCC 화면 자동화 권한이 필요한 수동 앱 세션을 열지 않음).** 위 `b0a50df` 수동 관찰이나 헤드리스 검사는 실제 IME·창 활성화·알림 클릭을 대신하지 않는다. 남은 시스템 대화상자를 사용자가 닫은 뒤 일반 키 입력으로 재검증해야 한다.
+
+### 반복 검사 자동화 (2026-12-30 KST)
+
+`bash scripts/maclab/run-notification-hangul-check.sh [--output-dir DIR]`는 네 시나리오를 새 검토용 프로세스로 반복한다. `cancel`, `discard`, `same`은 기존 helper로 실제 OS 알림을 클릭하고, `hangul`은 입력 소스를 `com.apple.inputmethod.Korean.2SetKorean`으로 바꾼 뒤 두벌식 물리 키로 `하`를 조합한 상태에서 `cancel` 알림을 클릭한다. 조합 중에는 확인창이 나타나지 않고 A 입력이 유지되는지, 조합을 끝내면 첫 대기 요청이 확인창으로 이어지는지, 계속 편집 후 `하`와 나머지 입력이 보존되는지를 검사한다. helper는 `--compose-hangul`, `--screenshot-dir DIR`을 추가로 받는다.
+
+- 공용 가드 `scripts/maclab/screen-safety-guard.sh`는 콘솔 세션과 `CGSSessionScreenIsLocked`, `HIDIdleTime`을 확인한다. 화면이 잠겨 있거나 유휴 시간이 300초 미만이면 화면·앱·입력 소스를 건드리지 않고 `blocked` JSON만 남긴다. 실행 중에는 0.25초 간격 감시자가 잠금이나 입력 감지 시 자식과 검토용 앱을 종료하고 `USER_INPUT_DETECTED`를 기록한다.
+- 결과는 `results.json`과 `screenshots/`에 남는다. 각 시나리오는 `passed`, `failed`, `blocked` 중 하나이며 `blocked`는 통과로 세지 않는다. 전체 상태와 종료 코드는 통과 0, 실패·정리 실패 1, 하나라도 `blocked`면 2다. 정상 종료·실패·사용자 입력 중단·`INT`/`TERM`/`HUP`에서 입력 소스를 원래대로 돌리고 검토용 앱 프로세스·번들·새 `WorkLog-UI-many-*` 임시 데이터를 지우되 결과 JSON·스크린샷은 유지한다.
+- 2026-12-30 KST 비화면 검증: `bash scripts/maclab/test-notification-hangul-check.sh` 통과(exit 0). 문법 검사, 잠금·유휴 299초 차단, 300초 경계 허용, 가짜 명령으로 사용자 입력 감지 중단·입력 소스 복구·임시 데이터·프로세스 정리, `SIGTERM` 정리, `blocked`가 `passed`로 집계되지 않는 JSON을 확인했다.
+- 2026-12-30 12:32 KST 실제 실행: 이 셸의 화면이 잠겨 있어 `run-notification-hangul-check.sh`는 화면을 건드리지 않고 종료 코드 2, `status=blocked`, `summary.passed=0`, `blocked=4`, 각 시나리오 `reason=SCREEN_LOCKED`인 `results.json`을 남겼다. 네 실제 GUI 시나리오(알림 클릭·한글 IME 조합)는 **실행하지 못했다(blocked)**. 화면 잠금이 해제되고 유휴 시간이 5분 이상인 Mac에서 같은 명령으로 실행해야 한다.
+- 2026-12-30 13:25 KST 실제 실행: 이 셸의 샌드박스에서 `$HOME/.local/state`에 쓸 수 없어 `bash scripts/maclab/run-notification-hangul-check.sh --output-dir /tmp/worklog-notification-hangul-20261230-1325`로 실행했다. 화면 잠금(`SCREEN_LOCKED`)으로 종료 코드 2, `status=blocked`, `summary`는 통과 0·실패 0·실행 못 함 4다. `cancel`·`discard`·`same`·`hangul` 네 시나리오가 모두 `blocked`이며 실제 OS 알림 클릭·한글 조합 입력은 **실행하지 못했다(blocked)**. 검토용 앱·가짜 데이터·입력 소스는 건드리지 않았고(`cleanup.skipped=true`) 스크린샷은 없다. 결과 JSON은 `/tmp/worklog-notification-hangul-20261230-1325/results.json`에 남겼다.
+- 사용자가 직접 실행할 명령(화면 잠금 해제·사용자 입력 유휴 5분 이상 상태의 잠금 해제된 Mac 일반 셸): `bash scripts/maclab/run-notification-hangul-check.sh`
 
 ### 사용자 설치본
 

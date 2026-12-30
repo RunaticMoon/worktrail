@@ -4,7 +4,10 @@
  * osascript -l JavaScript scripts/maclab/task-notification-navigation-check.js \
  *   --pid PID --action cancel|discard|same
  * Each action requires a fresh launch; the synthetic notification arrives 20s
- * after authorization. No production app, real records, clipboard or credentials.
+ * after authorization. Optional --compose-hangul (with --action cancel) uses
+ * the real two-set Korean input source to compose 하 before clicking. Optional
+ * --screenshot-dir DIR saves the fixture window at key stages. No production
+ * app, real records, clipboard or credentials.
  * OS mode requires the bundle outside temp dirs: copy it with ditto to
  * ~/.local/state/worktrail-issue-52-review/ and only ever launch it with the
  * fixture arguments above (open -n ... --args ...). Never launch the review bundle
@@ -22,6 +25,7 @@
  */
 ObjC.import('AppKit');
 ObjC.import('ApplicationServices');
+ObjC.import('Carbon');
 ObjC.import('CoreGraphics');
 
 function navigationRead(node, attribute) {
@@ -44,8 +48,9 @@ function navigationArray(value) {
 
 function run(args) {
     var started = Number($.NSProcessInfo.processInfo.systemUptime), stage = 'fixture_guard';
-    var result = {ok: false, checks: {}, actualNotificationClicked: false, callbackInvoked: false, realDataRead: false};
-    var pid, app, ax, events, action, usesCallback;
+    var result = {ok: false, checks: {}, actualNotificationClicked: false, callbackInvoked: false,
+        realDataRead: false, composeHangul: false};
+    var pid, app, ax, events, action, usesCallback, composeHangul = false, screenshotDir = null, automation;
     var taskA = '여러 프로젝트에 함께 적용하는 배포 파이프라인 개선과 긴 한국어 업무명 표시·줄바꿈 검증';
     var taskB = '검색 결과에서 원문을 확인하고 입력하던 검색 조건으로 돌아오는 흐름 점검';
     var activity = 'WorkLog issue 52 synthetic activity for task A';
@@ -93,6 +98,31 @@ function run(args) {
     }
     function key(code, modifiers) {
         need(front(), 'FIXTURE_NOT_FOREGROUND'); events.keyCode(code, {using: modifiers || []}); pause();
+    }
+    function currentInputSourceID() {
+        return navigationString(ObjC.castRefToObject($.TISGetInputSourceProperty(
+            $.TISCopyCurrentKeyboardInputSource(), $.kTISPropertyInputSourceID)));
+    }
+    function capture(name) {
+        if (!screenshotDir) return;
+        try {
+            var info = navigationArray(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+                $.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID)));
+            var owned = info.filter(function (item) {
+                var bounds = ObjC.deepUnwrap(item.objectForKey('kCGWindowBounds'));
+                return Number(ObjC.unwrap(item.objectForKey('kCGWindowOwnerPID'))) === pid &&
+                    bounds.Width >= 300 && bounds.Height >= 200;
+            });
+            need(owned.length > 0, 'SCREENSHOT_WINDOW_MISSING');
+            var windowID = Number(ObjC.unwrap(owned[0].objectForKey('kCGWindowNumber')));
+            need(Number.isInteger(windowID) && windowID > 0, 'SCREENSHOT_WINDOW_ID');
+            var prefix = action + (composeHangul ? '-hangul' : '');
+            var destination = screenshotDir.replace(/\/$/, '') + '/' + prefix + '-' + name + '.png';
+            automation.doShellScript('/usr/sbin/screencapture -x -o -l ' + windowID + " '" +
+                destination.replace(/'/g, "'\\''") + "'");
+            if (!result.screenshots) result.screenshots = [];
+            result.screenshots.push(destination);
+        } catch (_) { result.screenshotUnavailable = true; }
     }
     function clickButton(node) {
         need(front(), 'FIXTURE_NOT_FOREGROUND');
@@ -164,11 +194,24 @@ function run(args) {
         waitFor(front, 'NOTIFICATION_DID_NOT_ACTIVATE_FIXTURE');
     }
     try {
-        need((args.length === 4 || args.length === 6) && args[0] === '--pid' && args[2] === '--action', 'ARGUMENTS');
-        usesCallback = args.length === 6;
-        need(!usesCallback || (args[4] === '--dispatch' && args[5] === 'callback'), 'DISPATCH_ARGUMENT');
+        need(args.length >= 4 && args[0] === '--pid' && args[2] === '--action', 'ARGUMENTS');
         pid = Number(args[1]); action = args[3]; result.action = action;
+        for (var argIndex = 4; argIndex < args.length;) {
+            if (args[argIndex] === '--dispatch') {
+                need(!usesCallback && args[argIndex + 1] === 'callback', 'DISPATCH_ARGUMENT');
+                usesCallback = true; argIndex += 2;
+            } else if (args[argIndex] === '--compose-hangul') {
+                need(!composeHangul, 'COMPOSE_ARGUMENT');
+                composeHangul = true; argIndex += 1;
+            } else if (args[argIndex] === '--screenshot-dir') {
+                need(!screenshotDir && typeof args[argIndex + 1] === 'string' && args[argIndex + 1].length > 0,
+                    'SCREENSHOT_ARGUMENT');
+                screenshotDir = args[argIndex + 1]; argIndex += 2;
+            } else throw new Error('ARGUMENTS');
+        }
+        need(!composeHangul || action === 'cancel', 'COMPOSE_ACTION');
         need(Number.isInteger(pid) && pid > 1 && ['cancel', 'discard', 'same'].indexOf(action) >= 0, 'ARGUMENTS');
+        automation = Application.currentApplication(); automation.includeStandardAdditions = true;
         app = need($.NSRunningApplication.runningApplicationWithProcessIdentifier(pid), 'FIXTURE_NOT_RUNNING');
         need(navigationString(app.bundleIdentifier) === 'dev.worklog.TaskNavigationReview', 'FIXTURE_BUNDLE');
         // Callback fixtures must stay under /tmp (UITestFixture.swift only allows
@@ -181,7 +224,6 @@ function run(args) {
             var reviewHome = navigationString($.NSHomeDirectory());
             need(bundlePath === reviewHome + '/.local/state/worktrail-issue-52-review/TaskNavigationReview.app', 'FIXTURE_PATH');
         }
-        var automation = Application.currentApplication(); automation.includeStandardAdditions = true;
         var command = automation.doShellScript('/bin/ps -ww -p ' + pid + ' -o command=');
         need(/(?:^|\s)--ui-test-fixture\s+many(?:\s|$)/.test(command), 'FIXTURE_ARGUMENT');
         need(new RegExp('(?:^|\\s)--ui-test-task-notification\\s+' + action + '(?:\\s|$)').test(command), 'NOTIFICATION_ARGUMENT');
@@ -203,6 +245,56 @@ function run(args) {
         check('initialDraftsBelongToA', before.taskA && before.activity === activity && before.checklist === checklist);
         check('initialDateAndScope', before.date && before.scope.indexOf('공통 플랫폼') >= 0);
         check('initialStatusReason', before.reason === reason);
+        capture('initial');
+
+        if (composeHangul) {
+            need(currentInputSourceID() === 'com.apple.inputmethod.Korean.2SetKorean',
+                'KOREAN_INPUT_SOURCE_REQUIRED');
+            stage = 'notification_click';
+            var hangulMarker = waitFor(function () {
+                return exactNotification('WorkLog issue 52 ' + action + ' fixture');
+            }, 'SYNTHETIC_NOTIFICATION_NOT_VISIBLE', 35);
+            var hangulEditor = need(find('AXTextArea', '진행 기록 내용'), 'ACTIVITY_EDITOR_MISSING');
+            need(front(), 'FIXTURE_NOT_FOREGROUND');
+            need(Number($.AXUIElementSetAttributeValue(hangulEditor, $('AXFocused'), $.kCFBooleanTrue)) === 0,
+                'EDITOR_FOCUS_FAILED');
+            pause();
+            events.keyCode(5); delay(0.15); events.keyCode(40); delay(0.25);
+            var composedValue = navigationText(hangulEditor, 'AXValue');
+            need(composedValue.slice(-1) === '하', 'HANGUL_COMPOSITION_NOT_ENTERED');
+            capture('composing');
+            clickNotification(hangulMarker);
+            delay(1.0); tick();
+            check('compositionDefersNavigation',
+                !find('AXButton', '입력 버리고 이동') && !find('AXStaticText', '다른 업무로 이동할까요?'));
+            check('composingTaskKept', Boolean(find(null, taskA)) &&
+                navigationText(need(find('AXTextArea', '진행 기록 내용'), 'ACTIVITY_EDITOR_MISSING'),
+                    'AXValue').slice(-1) === '하');
+            capture('deferred');
+            key(124);
+            try {
+                waitFor(function () { return find('AXStaticText', '다른 업무로 이동할까요?'); },
+                    'DEFERRED_CONFIRMATION_MISSING', 3);
+            } catch (_) {
+                key(49);
+                waitFor(function () { return find('AXStaticText', '다른 업무로 이동할까요?'); },
+                    'DEFERRED_CONFIRMATION_MISSING', 4);
+            }
+            check('compositionCommitResumesNavigation', true);
+            key(53);
+            waitFor(function () { return !find('AXButton', '입력 버리고 이동'); }, 'CONFIRMATION_NOT_DISMISSED');
+            var afterCompose = snapshot();
+            check('hangulTextPreserved', afterCompose.taskA &&
+                afterCompose.activity.indexOf(before.activity) === 0 && afterCompose.activity.indexOf('하') >= 0);
+            check('hangulChecklistPreserved', afterCompose.checklist === before.checklist);
+            check('hangulDatePreserved', afterCompose.date);
+            check('hangulProjectScopePreserved', afterCompose.scope === before.scope &&
+                afterCompose.scope.indexOf('공통 플랫폼') >= 0);
+            check('hangulStatusReasonPreserved', afterCompose.reason === before.reason);
+            result.composeHangul = true;
+            capture('complete');
+            result.ok = true; result.stage = 'complete'; return JSON.stringify(result);
+        }
 
         if (usesCallback) {
             stage = 'synthetic_callback';
@@ -256,9 +348,11 @@ function run(args) {
             waitFor(function () { return navigationText(checklistField(), 'AXValue') === ''; }, 'CHECKLIST_NOT_ADDED');
             check('checklistSavedUnderA', Boolean(find(null, taskA)) && Boolean(find('AXCheckBox', checklist)));
         }
+        capture('complete');
         result.ok = true; result.stage = 'complete'; return JSON.stringify(result);
     } catch (error) {
         result.stage = stage;
+        try { if (automation && ax) capture('failure'); } catch (_) {}
         // Return only this script's fixed error codes, never AX text or system errors.
         result.error = /^[A-Z][A-Za-z0-9_]*$/.test(error.message || '') ? error.message : 'UI_AUTOMATION_FAILED';
         console.log(JSON.stringify(result)); throw new Error(result.error);

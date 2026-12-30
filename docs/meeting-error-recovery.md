@@ -40,6 +40,24 @@
 - 격리 DEBUG `many` 화면에서 키보드 편집·저장, 탐색 후 메모 보존, 직접 작성 회의록, 업무 검토 취소, 삭제·복원을 확인했다. 탐색은 AX fallback을 사용했으므로 전체 키보드 탐색 통과로 세지 않는다. 기존 UIReview 앱이 실행 중이라 임시 helper에서 이번 fixture PID로만 범위를 좁혔다. 초기 편집/탐색 자동화 실패 후 최종 재실행은 통과했다. 실제 마이크·계정·AI는 사용하지 않았다.
 - 초기 통합 빌드는 아직 추가 중이던 helper 멤버, 첫 세션 검사는 새 `stage` 필드 반영 전 Core 산출물 때문에 실패했다. 완성된 소스 재빌드 후 통과했다. tokenizer 검사는 기존 raw 오류 catch를 새 typed 오류 검사로 갱신한 뒤 통과했다.
 
+## 가짜 음성 자동 검사 (2026-12-30 KST)
+
+`bash scripts/maclab/run-meeting-fake-audio-check.sh`는 합성 한국어 음성(`say -v Yuna`, 없으면 고정 톤 픽스처)을 실제 `MeetingPCMReader`·`MeetingAudioArchive`·`MeetingPostProcessing`·`MeetingAudioStore`·`MeetingService` 경로로 통과시켜 녹음 이후 전사 → 저장 → 새 저장소에서 다시 열기, 정밀 전사/화자 분리 실패 안내와 재시도, 원본 누락 안내와 복원을 검사한다. 화면 조작·마이크·모델 다운로드·네트워크·AI는 사용하지 않는다.
+
+결과는 항목별 `passed`·`failed`·`not_run` JSON(`--output`, 기본 `.build/maclab/meeting-fake-audio-check.json`)과 표준 출력으로 남기고, 실행 못 한 항목은 통과로 세지 않는다. 실제 마이크 입력, 설치된 Apple 한국어 음성 모델의 실제 전사 정확도, 회의록 화면의 오류·재시도 표시는 `remainingManualChecks`에 남는다. 화면 조작이 필요한 수동 확인은 화면 잠금 해제와 사용자 입력 유휴 5분 이상 조건을 따른다.
+
+`bash scripts/maclab/test-meeting-fake-audio-check.sh`는 스크립트 문법, 가짜 음성 파이프라인과 오류 안내, `passed`·`failed`·`not_run` JSON 구분을 검증한다.
+
+2026-12-30 13:25 KST 실제 실행: `bash scripts/maclab/run-meeting-fake-audio-check.sh` exit 0. `say -v Yuna` 합성 한국어 음성 8.45초 픽스처로 **통과 5**(가짜 음성 읽기·PCM 변환, 전사→저장→새 저장소에서 다시 열기, 정밀 전사 실패 안내·재시도, 화자 분리 실패 안내·재시도, 원본 누락 안내·복원), **실패 0**, **실행 못 함 3**이었다. 결과 JSON은 `.build/maclab/meeting-fake-audio-check.json`(gitignore 대상)에 남겼고 화면·마이크·모델 다운로드·네트워크·AI·실제 데이터는 사용하지 않았다.
+
+#50에서 실제 마이크가 필요한 남은 확인 항목은 다음과 같으며 모두 **실행 못 함(not_run)**으로 통과에 포함하지 않는다.
+
+- `manual-real-microphone-recording`: 실제 마이크 권한과 입력 장치로 녹음 시작 → 한국어 실시간 전사 → 중지 → 정밀 전사 → 저장·재열기. 자동 검사는 마이크·화면 캡처를 열지 않는다.
+- `manual-installed-speech-model-accuracy`: 설치된 Apple 한국어 음성 모델의 실제 전사 정확도와 오프라인 동작. 자동 검사는 가짜 추론만 주입한다.
+- `manual-screen-review`: 회의록 화면의 전사·오류 안내·저장 재시도 표시. 화면 조작이 필요하며 화면 잠금 해제와 사용자 입력 유휴 5분 이상 조건을 따른다.
+
+사용자가 직접 실행할 명령(headless 재확인, 잠금 해제된 Mac): `bash scripts/maclab/run-meeting-fake-audio-check.sh`. 실제 마이크·화면 확인은 잠금 해제된 Mac에서 회의록 화면을 열어 마이크 권한을 허용한 뒤 직접 수행해야 하며, 화면 자동 확인은 `osascript -l JavaScript scripts/maclab/meeting-ui-check.js --fixture many`를 사용한다.
+
 ## 배포와 롤백
 
 PR 승인 뒤 merge → M1 원본 main fast-forward/clean/원격 HEAD 대조 → 해당 merge SHA로 `macos-release.yml`을 `tag=v0.16.1`, `publish=publish`로 실행한다. 운영 대상은 GitHub Releases의 arm64 DMG와 Sparkle 업데이트 피드다. 기존 workflow의 고정 앱 서명, DMG/feed 서명, 재다운로드 manifest 검증을 사용한다. 승인 전에는 공개·설치하지 않는다.
