@@ -66,6 +66,15 @@ if [[ -n "${FAKE_IDLE_AFTER_CALLS:-}" && "$count" -gt "$FAKE_IDLE_AFTER_CALLS" ]
     idle=0
 fi
 printf '  "HIDIdleTime" = %s\n' "$idle"
+# The real output continues long after HIDIdleTime; a reader that stops early
+# breaks the pipe and must not turn into IDLE_PROBE_FAILED under pipefail.
+/usr/bin/seq 1 40000
+exit $?
+SH
+cat > "$FAKE_BIN/caffeinate" <<'SH'
+#!/bin/bash
+printf 'caffeinate %s\n' "$*" >> "${FAKE_LOG:?}"
+if [[ "$1" == -u && -n "${FAKE_UNLOCK_ON_WAKE:-}" ]]; then printf '1 1 0\n' > "${FAKE_SESSION_FILE:?}"; fi
 SH
 cat > "$FAKE_BIN/swift" <<'SH'
 #!/bin/bash
@@ -79,7 +88,7 @@ cat > "$FAKE_BIN/open" <<'SH'
 printf 'open %s\n' "$*" >> "${FAKE_LOG:?}"
 exit 0
 SH
-chmod +x "$FAKE_BIN/osascript" "$FAKE_BIN/ioreg" "$FAKE_BIN/swift" "$FAKE_BIN/open"
+chmod +x "$FAKE_BIN/osascript" "$FAKE_BIN/ioreg" "$FAKE_BIN/swift" "$FAKE_BIN/open" "$FAKE_BIN/caffeinate"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -176,6 +185,19 @@ assert_blocked_results SCREEN_LOCKED false
 if grep -Eq '^(open|swift|restore) ' "$FAKE_LOG"; then fail 'locked runner touched app/build/input source'; fi
 [[ ! -e "$CASE/home/.local/state/worktrail-issue-52-review/TaskNavigationReview.app" ]] || fail 'locked runner created review bundle'
 
+grep -Fxq 'caffeinate -u -t 5' "$FAKE_LOG" || fail 'locked runner did not try to wake the display'
+
+# 2b. A display lock that needs no password clears on wake and the run goes on.
+new_case runner-wake
+printf '1 1 1\n' > "$FAKE_SESSION_FILE"
+FAKE_IDLE_AFTER_CALLS=4
+export FAKE_UNLOCK_ON_WAKE=1
+run_runner
+unset FAKE_UNLOCK_ON_WAKE
+[[ "$RUNNER_RC" == 2 ]] || fail "wake runner exit $RUNNER_RC"
+assert_blocked_results USER_INPUT_DETECTED true
+grep -Eq '^swift ' "$FAKE_LOG" || fail 'runner did not continue after the display woke'
+
 # 3. Runner blocks when user idle is under five minutes.
 new_case runner-idle-short
 printf '1 1 0\n' > "$FAKE_SESSION_FILE"
@@ -259,6 +281,21 @@ import json, pathlib, sys
 entry = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 assert entry['status'] == 'failed', entry
 assert entry['reason'] == 'INVALID_HELPER_RESULT', entry
+PY
+
+# 6b. A failed helper reports its own error code, which osascript puts on stderr.
+printf '%s\n' '{"ok":false,"stage":"fixture_guard","error":"CHECKLIST_FIELD_MISSING"}' \
+    'execution error: Error: Error: CHECKLIST_FIELD_MISSING (-2700)' > "$CASE/helper.stderr"
+: > "$CASE/helper.json"
+python3 "$REPORT" write --state "$CASE/state" --output-dir "$CASE/out" --id cancel \
+    --status auto --helper-json "$CASE/helper.json" --helper-stderr "$CASE/helper.stderr" --helper-rc 1 \
+    --started-at 2026-01-01T00:00:00+09:00 --finished-at 2026-01-01T00:00:00+09:00 >/dev/null
+python3 - "$CASE/state/scenario-cancel.json" <<'PY'
+import json, pathlib, sys
+entry = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+assert entry['status'] == 'failed', entry
+assert entry['reason'] == 'CHECKLIST_FIELD_MISSING', entry
+assert entry['stage'] == 'fixture_guard', entry
 PY
 
 # 7. A second runner while one is active is blocked and does not touch the

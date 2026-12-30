@@ -50,7 +50,8 @@ JXA
         return 1
     fi
 
-    if ! ns="$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/ {print $NF; exit}')"; then
+    # Read all of ioreg: exiting early sends it SIGPIPE, which pipefail reports as failure.
+    if ! ns="$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/ && !found {print $NF; found = 1}')"; then
         SCREEN_SAFETY_REASON="IDLE_PROBE_FAILED"
         return 1
     fi
