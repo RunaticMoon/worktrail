@@ -294,8 +294,22 @@ trap 'on_signal TERM' TERM
 trap 'on_signal HUP' HUP
 trap 'on_exit' EXIT
 
+# Wake the display and keep it on until this script exits. This never enters a
+# password: a session that needs authentication stays SCREEN_LOCKED.
+wake_and_probe() {
+    local attempt
+    caffeinate -u -t 5 >/dev/null 2>&1 &
+    caffeinate -d -i -w "$$" >/dev/null 2>&1 &
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if screen_safety_probe; then return 0; fi
+        [[ "$SCREEN_SAFETY_REASON" == SCREEN_LOCKED ]] || return 1
+        sleep 0.5
+    done
+    return 1
+}
+
 # 1. Never touch the screen unless the console is unlocked and idle >= 5 minutes.
-if ! screen_safety_probe; then
+if ! wake_and_probe; then
     record_initial_probe
     for id in "${SCENARIO_IDS[@]}"; do
         write_blocked "$id" "$INITIAL_REASON"
@@ -485,6 +499,7 @@ run_scenario() {
     finished="$(now_kst)"
     status="$(python3 "$REPORT_SCRIPT" write --state "$STATE_DIR" --output-dir "$OUTPUT_DIR" \
         --id "$id" --status auto --helper-json "$helper_json" --helper-rc "$rc" \
+        --helper-stderr "$STATE_DIR/scenario-$id.stderr" \
         --started-at "$started" --finished-at "$finished")"
     printf '%s\n' "$status" > "$STATE_DIR/scenario-$id.status"
     return 0

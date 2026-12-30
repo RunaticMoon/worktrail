@@ -103,6 +103,9 @@ def auto_status(args, helper):
 
 def command_write(args):
     helper = parse_helper(args.helper_json)
+    if helper is None and args.helper_rc != 0:
+        # On failure osascript prints the helper's console.log JSON to stderr.
+        helper = parse_helper(args.helper_stderr)
     status, reason = auto_status(args, helper) if args.status == "auto" else (args.status, args.reason or None)
     if status == "passed":
         if helper is None or helper.get("ok") is not True:
@@ -216,6 +219,7 @@ def main():
     write.add_argument("--status", required=True, choices=["auto", "passed", "failed", "blocked"])
     write.add_argument("--reason", default="")
     write.add_argument("--helper-json", default="")
+    write.add_argument("--helper-stderr", default="")
     write.add_argument("--helper-rc", type=int, default=1)
     write.add_argument("--abort-reason", default="")
     write.add_argument("--started-at", default="")
